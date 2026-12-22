@@ -71,10 +71,10 @@
         </div>
         <fieldset><legend>Полотно</legend><div class="chips" id="fin"></div></fieldset>
         <fieldset id="colors" hidden><legend>Цвет</legend><div class="chips" id="cols"></div></fieldset>
-        <div class="line"><span>Споты</span><div class="step"><button type="button" data-s="-1" aria-label="Меньше спотов">−</button><output id="so"></output><button type="button" data-s="1" aria-label="Больше спотов">+</button></div></div>
+        <div class="line"><span>Споты</span><div class="step"><button type="button" data-s="-2" aria-label="Меньше спотов">−</button><output id="so"></output><button type="button" data-s="2" aria-label="Больше спотов">+</button></div></div>
         <div class="chips" id="spotc"><button type="button" data-black="" aria-pressed="true">Белые</button><button type="button" data-black="1" aria-pressed="false">Чёрные</button></div>
         <label>Световые линии <output id="mo"></output><input type="range" id="m" min="0" max="30" step="1" value="0"></label>
-        <div class="chips" id="pat"><button type="button" data-pat="along" aria-pressed="true">Полосы</button><button type="button" data-pat="frame" aria-pressed="false">Рамка</button><button type="button" data-pat="zig" aria-pressed="false">Зигзаг</button></div>
+        <div class="chips" id="pat"><button type="button" data-pat="frame" aria-pressed="true">Квадрат</button><button type="button" data-pat="along" aria-pressed="false">Полосы</button><button type="button" data-pat="zig" aria-pressed="false">Зигзаг</button></div>
         <label class="line sw"><span>Парящая подсветка по периметру</span><input type="checkbox" id="fl"></label>
         <label class="line sw"><span>Чёрная лента по краю</span><input type="checkbox" id="tp"></label>
         <ul id="parts"></ul>
@@ -110,6 +110,6 @@
 <button class="basket" id="basket" hidden><span>Мой проект</span><b id="count"></b></button>
 <dialog id="item" aria-label="Описание потолка"></dialog>
 <dialog id="proj" aria-label="Мой проект"></dialog>
-<script src="app.js?v=5"></script>
+<script src="app.js?v=6"></script>
 </body>
 </html>

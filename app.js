@@ -10,7 +10,7 @@ let P = { items: [], calc: null, name: '', when: '', stage: '' };
 /* комнаты в расчёте: название и обычный размер */
 const TYPES = { living: ['Гостиная', 4, 5], bed: ['Спальня', 3.6, 4], kitchen: ['Кухня', 3, 3.8], kids: ['Детская', 3, 4], bath: ['Ванная', 2, 2.4], hall: ['Коридор', 1.8, 4.5], office: ['Офис', 5, 6], other: ['Другая', 4, 4] };
 const ICON = { living: 'M4 12V9a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3v3M2 13a2 2 0 0 1 4 0v2h12v-2a2 2 0 0 1 4 0v6H2zM5 19v2M19 19v2', bed: 'M3 20V5M3 16h18v4M21 16v-3a3 3 0 0 0-3-3h-7v6M7 13h.01', kitchen: 'M5 10h14v7a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3zM2 12h3M19 12h3M4 7h16M12 7V4', kids: 'M12 21a6 6 0 1 0 0-12 6 6 0 0 0 0 12zM7.5 10a3 3 0 1 1 2-4M16.500 10a3 3 0 1 0-2-4M10 14h.01M14 14h.01M10.500 17.500h3', bath: 'M2 12h20v2a5 5 0 0 1-5 5H7a5 5 0 0 1-5-5zM5 12V6a2.500 2.500 0 0 1 5 0M7 19v2M17 19v2', hall: 'M6 21V3h12v18M3 21h18M14 12h.01', office: 'M3 5h18v11H3zM12 16v4M8 20h8', other: 'M4 4h16v16H4zM4 9h16' };
-let C = { type: '', W: 4, L: 5, fin: 'mat', color: 0, spots: 8, own: false, sized: false, black: false, pat: 'along', view: 'room', day: false };
+let C = { type: '', W: 4, L: 5, fin: 'mat', color: 0, spots: 8, m: null, own: false, sized: false, black: false, pat: 'frame', view: 'room', day: false };
 try { P = { ...P, ...JSON.parse(localStorage.getItem(KEY)) }; } catch (e) {}
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(P)); } catch (e) {} };
 const waLink = t => `https://wa.me/${D.company.phone}?text=${encodeURIComponent(t)}`;
@@ -98,9 +98,12 @@ function setSize(id, v) {
   showSize(id);
 }
 /* света не больше, чем помещается в комнату; пока человек сам не выбрал споты, их число растёт с площадью */
-const spotMax = () => Math.min(40, Math.max(4, Math.floor(C.W * C.L * 2)));
+const even = v => 2 * Math.floor(v / 2);
+const spotMax = () => even(clamp(C.W * C.L * 1.2, [4, 40]));
 const spotN = () => { const S = C.W * C.L; return Math.min(spotMax(), C.own ? C.spots : Math.max(S < 3 ? 2 : 4, 2 * Math.round(S / 5))); };
-const lineMax = () => Math.max(2, Math.min(30, Math.floor(C.W * C.L * 1.2)));
+const lineMax = () => { const { W, L } = C; return Math.max(1, Math.floor(Math.min(30, C.pat === 'frame' ? frameMax(W, L) : Math.min(W * L * 1.2, Math.max(1, Math.floor(W / .35 - 1)) * L * .8)))); };
+/* сначала стоит квадрат из линий: отступ от стен четверть комнаты, но не больше метра */
+const lineN = () => { const { W, L } = C, a = Math.min(W, L), d = clamp(a / 4, [.4, 1]); return Math.min(lineMax(), C.m !== null ? C.m : a < 1.6 ? 0 : Math.round(2 * (W + L - 4 * d))); };
 function pickType(t) {
   C.type = t; if (!C.sized) { [, C.W, C.L] = TYPES[t]; showSize(); }
   const first = !$('#ask').hidden; $('#ask').hidden = true; $('.cgrid').hidden = false; drawCalc();
@@ -112,7 +115,7 @@ function showSize(skip) {
   $('#wr').value = C.W; $('#lr').value = C.L;
 }
 function calc() {
-  const W = C.W, L = C.L, n = spotN(), m = Math.min(lineMax(), +$('#m').value), S = W * L, per = 2 * (W + L), i = byId(C.fin), k = D.calc;
+  const W = C.W, L = C.L, n = spotN(), m = lineN(), S = W * L, per = 2 * (W + L), i = byId(C.fin), k = D.calc;
   const inst = !k.noInstall.includes(C.fin), fl = $('#fl').checked, tp = $('#tp').checked;
   const R = [[`Полотно ${FIN[C.fin].toLowerCase()}, ${num(S)} м²`, S * i.price], ['Монтаж', inst ? S * k.install : null]];
   if (n) R.push([`Споты, ${n} шт`, n * byId('spots').price]);
@@ -121,38 +124,60 @@ function calc() {
   if (tp) R.push([`Чёрная лента, ${num(per)} м`, per * k.tape]);
   return { W, L, n, m, fl, tp, R, inst, total: Math.round(R.reduce((a, r) => a + (r[1] || 0), 0) / 100) * 100 };
 }
-/* где стоят споты: ровная сетка, последний ряд по центру */
-function spotGrid(n, W, L) {
-  if (!n) return [];
-  const best = Math.sqrt(n * W / L), bad = c => Math.abs(Math.log(c / best)) + (n % c ? .6 : 0);   // лучше полные ряды
-  let cols = 1; for (let c = 2; c <= n; c++) if (bad(c) < bad(cols)) cols = c;
-  const rows = Math.ceil(n / cols), out = [];
-  for (let i = 0; i < n; i++) { const r = Math.floor(i / cols), k = r === rows - 1 ? n - r * cols : cols; out.push([((i - r * cols + .5) / k - .5) * W, ((r + .5) / rows - .5) * L]); }
-  return out;
+/* ---------- раскладка света ----------
+   Всё симметрично относительно центра комнаты: споты стоят ровными рядами между стеной и линиями. */
+const WALL = .3, GAP = .5;                                             // рамка не ближе 30 см к стене, между двумя рамками 25 см
+const frameMax = (W, L) => { const p = 2 * (W + L - 4 * WALL); return Math.min(W, L) >= 2 ? 2 * p - 8 * GAP / 2 : p; };
+/* рамки [ширина, длина], общая длина равна m */
+function frames(m, W, L) {
+  const two = m > 2 * (W + L - 4 * WALL) + .001, p = two ? (m + 4 * GAP) / 2 : m, a = Math.min(W, L), b = Math.max(W, L);
+  const s = Math.max((p / 2 + a - b) / 2, Math.min(p / 2 * a / (a + b), .45 * a)), l = p / 2 - s, f = W <= L ? [s, l] : [l, s];
+  return two ? [f, [f[0] - GAP, f[1] - GAP]] : [f];
 }
-/* рисунок линий: общая длина всегда равна выбранной */
-function lineSegs(m, W, L) {
+const lineCount = (m, L) => Math.ceil(m / (L * .8) - .001);
+function lineSegs(m, W, L, pat) {
   if (!m) return [];
-  if (C.pat === 'frame') {
-    const out = [], full = 2 * (W + L) * .74; let rest = m, k = 1;
-    while (rest > .3 && k > .15) { const p = Math.min(rest, full * k), q = p / (2 * (W + L)), x = W * q / 2, z = L * q / 2; out.push([-x, -z, x, -z], [x, -z, x, z], [x, z, -x, z], [-x, z, -x, -z]); rest -= p; k = p / full - .3; }
-    return out;
+  if (pat === 'frame') return frames(m, W, L).flatMap(([w, l]) => { const x = w / 2, z = l / 2; return [[-x, -z, x, -z], [x, -z, x, z], [x, z, -x, z], [-x, z, -x, -z]]; });
+  if (pat === 'zig') {
+    for (let n = 3; n < 40; n++) { const len = m / n, S = Math.min(L * .84, m * .8), dz = S / n, dx = Math.sqrt(len * len - dz * dz); if (dx <= W * .6) return Array.from({ length: n }, (_, i) => { const s = i % 2 ? 1 : -1; return [s * dx / 2, S / 2 - i * dz, -s * dx / 2, S / 2 - (i + 1) * dz]; }); }
   }
-  if (C.pat === 'zig') {
-    for (let n = 3; n < 40; n++) { const len = m / n, S = Math.min(L * .84, m * .8), dz = S / n, dx = Math.sqrt(len * len - dz * dz); if (dx <= W * .72) return Array.from({ length: n }, (_, i) => { const s = i % 2 ? 1 : -1; return [s * dx / 2, S / 2 - i * dz, -s * dx / 2, S / 2 - (i + 1) * dz]; }); }
-  }
-  const n = Math.ceil(m / (L * .8)), len = m / n;
+  const n = lineCount(m, L), len = m / n;
   return Array.from({ length: n }, (_, i) => { const x = ((i + 1) / (n + 1) - .5) * W; return [x, -len / 2, x, len / 2]; });
 }
-/* спот не может стоять на световой линии: отодвигаем в сторону */
-function avoid(spots, segs, W, L) {
-  return spots.map(([x, z]) => {
-    for (const [a, b, c, d] of segs) {
-      const X = c - a, Z = d - b, q = clamp(((x - a) * X + (z - b) * Z) / (X * X + Z * Z), [0, 1]), dx = x - a - X * q, dz = z - b - Z * q, r = Math.hypot(dx, dz), need = .32;
-      if (r < need) { const l = Math.hypot(X, Z), s = r > .01 ? 1 / r : 0, ux = s ? dx * s : -Z / l * (x > 0 ? -1 : 1), uz = s ? dz * s : X / l; x += ux * (need - r); z += uz * (need - r); }
-    }
-    return [clamp(x, [.2 - W / 2, W / 2 - .2]), clamp(z, [.2 - L / 2, L / 2 - .2])];
-  });
+/* ровные ряды; если поровну не делится, лишние споты уходят в крайние ряды: 5, 4, 5 */
+function grid(n, W, L) {
+  let best = null;
+  for (let r = 1; r <= n; r++) {
+    const base = Math.floor(n / r), extra = n - base * r; if (extra % 2 && !(r % 2)) continue;
+    const bad = Math.abs(Math.log(W * r * r / (n * L))) + (extra ? .7 : 0); if (best && bad >= best.bad) continue;
+    const rows = Array(r).fill(base); let e = extra; if (e % 2) { rows[(r - 1) / 2]++; e--; } for (let k = 0; e > 0; k++, e -= 2) { rows[k]++; rows[r - 1 - k]++; }
+    best = { bad, rows };
+  }
+  return best ? best.rows.flatMap((c, r) => Array.from({ length: c }, (_, i) => [((i + .5) / c - .5) * W, ((r + .5) / best.rows.length - .5) * L])) : [];
+}
+const column = (x, n, L) => Array.from({ length: n }, (_, i) => [x, ((i + .5) / n - .5) * L]);
+/* споты кругом по прямоугольнику: углы и поровну на противоположных сторонах */
+function around(n, X, Z) {
+  if (n < 4) return n ? (Z >= X ? [[0, -Z], [0, Z]] : [[-X, 0], [X, 0]]) : [];
+  const out = [[-X, -Z], [X, -Z], [X, Z], [-X, Z]]; let a = 0, b = 0;
+  for (let r = n - 4; r > 1; r -= 2) if (Z / (a + 1) >= X / (b + 1)) a++; else b++;
+  for (let i = 1; i <= a; i++) { const z = (2 * i / (a + 1) - 1) * Z; out.push([-X, z], [X, z]); }
+  for (let i = 1; i <= b; i++) { const x = (2 * i / (b + 1) - 1) * X; out.push([x, -Z], [x, Z]); }
+  return out;
+}
+function spotsFor(n, m, W, L, pat) {
+  if (!m) return grid(n, W, L);
+  if (pat === 'frame') {
+    const f = frames(m, W, L), [w, l] = f[0], [iw, il] = f[f.length - 1], ring = Math.min((W - w) / 2, (L - l) / 2), inside = Math.min(iw, il) >= 1, room = inside ? 2 * Math.floor(iw * il * 2) : 0;
+    if (ring < .4 && room >= n) return grid(n, iw, il);
+    const X = (W + w) / 4, Z = (L + l) / 4, fit = Math.max(4, 2 * Math.floor(2 * (X + Z) / .6)), out = n - Math.min(room, Math.max(0, n - fit));
+    return [...around(out, X, Z), ...grid(n - out, iw, il)];
+  }
+  if (pat === 'zig') return [...column(-.4 * W, n / 2, L), ...column(.4 * W, n / 2, L)];
+  const g = lineCount(m, L) + 1, X = i => ((i + .5) / g - .5) * W, cnt = Array(g).fill(0);
+  if (n % g === 0) cnt.fill(n / g); else if (2 * L / n >= .55) cnt[0] = cnt[g - 1] = n / 2;
+  else for (let r = n; r > 0; r -= 2) { let k = 0; for (let i = 1; i < g / 2; i++) if (cnt[i] < cnt[k]) k = i; if (k === g - 1 - k) cnt[k] += 2; else { cnt[k]++; cnt[g - 1 - k]++; } }
+  return cnt.flatMap((c, i) => column(X(i), c, L));
 }
 function plan(c, spots, segs, big) {
   const k = big ? 210 / Math.max(c.W, c.L) : (46 + 5 * Math.max(c.W, c.L)) / Math.max(c.W, c.L), w = c.W * k, h = c.L * k, f = n => n.toFixed(1);
@@ -170,7 +195,8 @@ function drawCalc(moving) {
   press('[data-fin]', d => d.fin === C.fin); press('[data-col]', d => +d.col === C.color); press('#types [data-type]', d => d.type === C.type);
   $('.seg.right').hidden = C.type === 'bath' || C.type === 'hall';                       // там нет окна
   press('[data-view]', d => d.view === C.view); press('[data-day]', d => !!d.day === C.day); press('[data-black]', d => !!d.black === C.black); press('[data-pat]', d => d.pat === C.pat);
-  const segs = lineSegs(c.m, c.W, c.L), spots = avoid(spotGrid(c.n, c.W, c.L), segs, c.W, c.L), top = C.view === 'top';
+  $('#m').max = lineMax(); $('#m').value = c.m;
+  const segs = lineSegs(c.m, c.W, c.L, C.pat), spots = spotsFor(c.n, c.m, c.W, c.L, C.pat), top = C.view === 'top';
   $('#plan').hidden = top && !noGL; if (noGL || innerWidth > 820) html('#plan', plan(c, spots, segs, noGL));
   $('#dw').hidden = $('#dl').hidden = !top || noGL; $('#dw').textContent = num(c.W) + ' м'; $('#dl').textContent = num(c.L) + ' м';
   if (room3d) room3d.draw({ ...c, type: C.type || 'living', spots, segs, fin: C.fin, view: C.view, day: C.day, black: C.black,
@@ -180,11 +206,12 @@ function drawCalc(moving) {
 /* 3D загружается, только когда человек долистал до расчёта */
 const near = new IntersectionObserver(e => {
   if (!e.some(x => x.isIntersecting) || !D) return; near.disconnect();
-  import('./room3d.js?v=5').then(m => { room3d = m.createRoom($('#view3d')); }).catch(() => { noGL = true; $('#view3d').classList.add('flat'); }).then(() => { $('.load').remove(); drawCalc(); });
+  import('./room3d.js?v=6').then(m => { room3d = m.createRoom($('#view3d')); }).catch(() => { noGL = true; $('#view3d').classList.add('flat'); }).then(() => { $('.load').remove(); drawCalc(); });
 }, { rootMargin: '700px' });
 $('#form').addEventListener('input', e => {
   const id = e.target.id;
   if (LIM[id]) { const v = read(id); e.target.classList.toggle('bad', v === null); if (v === null) return; setSize(id, v); }
+  if (id === 'm') C.m = +e.target.value;
   if (id === 'wr') (setSize('w', +e.target.value), showSize()); if (id === 'lr') (setSize('l', +e.target.value), showSize());
   later();
 });
@@ -192,7 +219,7 @@ $('#form').addEventListener('focusout', e => { if (LIM[e.target.id]) { e.target.
 $('#form').addEventListener('focusin', e => { if (LIM[e.target.id]) e.target.select(); });
 $('#form').addEventListener('submit', e => {
   e.preventDefault(); const c = calc(), t = [FIN[C.fin].toLowerCase() + (C.fin === 'color' ? ` (${COLORS[C.color][0].toLowerCase()})` : '')];
-  if (c.n) t.push(`споты ${C.black ? 'чёрные' : 'белые'} ${c.n} шт`); if (c.m) t.push(`линии ${c.m} м (${{ along: 'полосы', frame: 'рамка', zig: 'зигзаг' }[C.pat]})`); if (c.fl) t.push('парящий профиль'); if (c.tp) t.push('чёрная лента'); if (!c.inst) t.push('без монтажа');
+  if (c.n) t.push(`споты ${C.black ? 'чёрные' : 'белые'} ${c.n} шт`); if (c.m) t.push(`линии ${c.m} м (${{ along: 'полосы', frame: 'квадрат', zig: 'зигзаг' }[C.pat]})`); if (c.fl) t.push('парящий профиль'); if (c.tp) t.push('чёрная лента'); if (!c.inst) t.push('без монтажа');
   P.calc = { size: `${C.type && C.type !== 'other' ? TYPES[C.type][0] + ', ' : ''}${num(c.W)} × ${num(c.L)} м (${num(c.W * c.L)} м²)`, text: t.join(', '), total: c.total };
   save(); badge(); drawProj(); open($('#proj'));
 });
