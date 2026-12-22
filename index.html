@@ -8,7 +8,7 @@
 <link rel="icon" href="img/icon.png">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geologica:wght@400;500;600;700&display=swap">
-<link rel="stylesheet" href="style.css?v=9">
+<link rel="stylesheet" href="style.css?v=10">
 </head>
 <body>
 <header class="top">
@@ -106,7 +106,7 @@
             <div class="chips" id="pat"><button type="button" data-pat="frame" aria-pressed="true">Квадрат</button><button type="button" data-pat="along" aria-pressed="false">Полосы</button><button type="button" data-pat="zig" aria-pressed="false">Зигзаг</button></div></div>
           <div data-part="track"><label>Магнитный трек <output id="to"></output><input type="range" id="t" min="0" max="10" step="1" value="0"></label>
             <div class="chips" id="tpat" hidden><button type="button" data-tpat="line" aria-pressed="true">Прямой</button><button type="button" data-tpat="frame" aria-pressed="false">Квадрат</button></div></div>
-          <div data-part="lamp"><div class="chips"><button type="button" data-lamp="">Нет</button><button type="button" data-lamp="ring">Кольцо</button><button type="button" data-lamp="horn">Рожки</button><button type="button" data-lamp="flat">Плоская</button></div>
+          <div data-part="lamp"><div class="chips four"><button type="button" data-lamp="">Нет</button><button type="button" data-lamp="ring">Кольцо</button><button type="button" data-lamp="horn">Рожки</button><button type="button" data-lamp="flat">Плоская</button></div>
             <div class="line" id="lampn"><span>Сколько люстр</span><div class="step"><button type="button" data-q="-1" aria-label="Меньше люстр">−</button><output id="lo"></output><button type="button" data-q="1" aria-label="Больше люстр">+</button></div></div><p class="small" id="lampno" hidden>В такой узкой комнате люстра не поместится.</p></div>
           <div data-part="edge"><label class="line sw"><span>Парящая подсветка</span><input type="checkbox" id="fl"></label>
             <label class="line sw"><span>Чёрная лента по краю</span><input type="checkbox" id="tp"></label></div>
