@@ -265,7 +265,7 @@ export function createRoom(box) {
   new ResizeObserver(ask).observe(box);
   let px = null;
   box.addEventListener('pointerdown', e => { px = [e.clientX, e.clientY, yaw, pitch]; });
-  addEventListener('pointermove', e => { if (!px || !S || S.view === 'top') return; yaw = Math.max(-.6, Math.min(.6, px[2] - (e.clientX - px[0]) * .004)); if (e.pointerType === 'mouse') pitch = Math.max(-.3, Math.min(.15, px[3] + (e.clientY - px[1]) * .003)); move(0); });
+  addEventListener('pointermove', e => { if (!px || !S || S.view === 'top') return; yaw = Math.max(-.6, Math.min(.6, px[2] - (e.clientX - px[0]) * .004)); pitch = Math.max(-.3, Math.min(.15, px[3] + (e.clientY - px[1]) * .003)); move(0); });
   ['pointerup', 'pointercancel'].forEach(n => addEventListener(n, () => { px = null; }));
   return { draw(s, moving) { S = s; dirty = true; if (moving) move(1); else { live = 0; clearTimeout(settle); move.re = 0; ask(); } } };
 }

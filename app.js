@@ -10,7 +10,7 @@ let P = { items: [], calc: null, name: '', when: '', stage: '' };
 /* комнаты в расчёте: название и обычный размер */
 const TYPES = { living: ['Гостиная', 4, 5], bed: ['Спальня', 3.6, 4], kitchen: ['Кухня', 3, 3.8], kids: ['Детская', 3, 4], bath: ['Ванная', 2, 2.4], hall: ['Коридор', 1.8, 4.5], office: ['Офис', 5, 6], other: ['Другая', 4, 4] };
 const ICON = { living: 'M4 12V9a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3v3M2 13a2 2 0 0 1 4 0v2h12v-2a2 2 0 0 1 4 0v6H2zM5 19v2M19 19v2', bed: 'M3 20V5M3 16h18v4M21 16v-3a3 3 0 0 0-3-3h-7v6M7 13h.01', kitchen: 'M5 10h14v7a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3zM2 12h3M19 12h3M4 7h16M12 7V4', kids: 'M12 21a6 6 0 1 0 0-12 6 6 0 0 0 0 12zM7.5 10a3 3 0 1 1 2-4M16.500 10a3 3 0 1 0-2-4M10 14h.01M14 14h.01M10.500 17.500h3', bath: 'M2 12h20v2a5 5 0 0 1-5 5H7a5 5 0 0 1-5-5zM5 12V6a2.500 2.500 0 0 1 5 0M7 19v2M17 19v2', hall: 'M6 21V3h12v18M3 21h18M14 12h.01', office: 'M3 5h18v11H3zM12 16v4M8 20h8', other: 'M4 4h16v16H4zM4 9h16' };
-let C = { type: '', W: 4, L: 5, fin: 'mat', color: 0, spots: 8, m: null, t: 0, tpat: 'line', own: false, sized: false, black: false, pat: 'frame', view: 'room', day: false };
+let C = { type: '', tab: 'room', sub: 'lines', W: 4, L: 5, fin: 'mat', color: 0, spots: 8, m: null, t: 0, tpat: 'line', own: false, sized: false, black: false, pat: 'frame', view: 'room', day: false };
 try { P = { ...P, ...JSON.parse(localStorage.getItem(KEY)) }; } catch (e) {}
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(P)); } catch (e) {} };
 const waLink = t => `https://wa.me/${D.company.phone}?text=${encodeURIComponent(t)}`;
@@ -41,12 +41,19 @@ document.addEventListener('scroll', e => {
 }, true);
 
 /* ---------- окна, «Назад» закрывает окно ---------- */
-function open(d) { if (d.open) return; d.showModal(); d.scrollTop = 0; try { history.pushState({ win: 1 }, ''); } catch (e) {} }
-function close(d) { d.close(); try { if (history.state && history.state.win) history.back(); } catch (e) {} }
-addEventListener('popstate', () => $$('dialog[open]').forEach(d => d.close()));
+/* каждое окно это шаг в истории: «Назад» закрывает верхнее, под ним остаётся предыдущее */
+const wins = [];
+const drop = () => { const d = wins.pop(); if (d) d.close(); };
+function open(d, url) { if (d.open) return; d.showModal(); d.scrollTop = 0; wins.push(d); try { history.pushState({ win: wins.length }, '', url || location.href); } catch (e) {} }
+function close(d) {
+  if (wins[wins.length - 1] !== d) return;
+  try { if (history.state && history.state.win) { history.back(); setTimeout(() => { if (wins[wins.length - 1] === d) drop(); }, 400); return; } } catch (e) {}
+  drop();
+}
+addEventListener('popstate', drop);
 $$('dialog').forEach(d => {
   d.addEventListener('cancel', e => { e.preventDefault(); close(d); });
-  d.addEventListener('click', e => { if (e.target === d || e.target.closest('.x')) close(d); });
+  d.addEventListener('click', e => { if ((e.target === d && d.id !== 'calc') || e.target.closest('.x')) close(d); });
 });
 const X = '<button class="x" type="button" aria-label="Закрыть">×</button>';
 function openItem(id) {
@@ -106,8 +113,8 @@ const lineMax = () => { const { W, L } = C; return Math.max(1, Math.floor(Math.m
 const lineN = () => { const { W, L } = C, a = Math.min(W, L), d = clamp(a / 4, [.4, 1]); return Math.min(lineMax(), C.m !== null ? C.m : a < 1.6 ? 0 : Math.round(2 * (W + L - 4 * d))); };
 function pickType(t) {
   C.type = t; if (!C.sized) { [, C.W, C.L] = TYPES[t]; showSize(); }
-  const first = !$('#ask').hidden; $('#ask').hidden = true; $('.cgrid').hidden = false; drawCalc();
-  if (first) $('.cgrid').scrollIntoView({ block: 'start' });
+  if (!$('#ask').hidden) { $('#ask').hidden = true; $('#work').hidden = false; C.tab = 'size'; }
+  drawCalc();
 }
 function showSize(skip) {
   const v = { w: C.W, l: C.L, a: C.W * C.L };
@@ -219,24 +226,33 @@ function drawCalc(moving) {
   $('#total').textContent = money(c.total);
   html('#parts', c.R.map(r => `<li>${r[0]}<b>${r[1] === null ? 'после замера' : money(r[1])}</b></li>`).join(''));
   $('#colors').hidden = C.fin !== 'color'; $('#spotc').hidden = !c.n; $('#pat').hidden = !c.m;
-  press('[data-fin]', d => d.fin === C.fin); press('[data-col]', d => +d.col === C.color); press('#types [data-type]', d => d.type === C.type);
+  press('[data-tab]', d => d.tab === C.tab); press('[data-sub]', d => d.sub === C.sub);
+  $$('[data-pan]').forEach(e => e.classList.toggle('on', e.dataset.pan === C.tab)); $$('[data-part]').forEach(e => e.classList.toggle('on', e.dataset.part === C.sub));
+  press('[data-fin]', d => d.fin === C.fin); press('[data-col]', d => +d.col === C.color); press('#calc [data-type]', d => d.type === C.type);
   $('.seg.right').hidden = C.type === 'bath' || C.type === 'hall';                       // там нет окна
   press('[data-view]', d => d.view === C.view); press('[data-day]', d => !!d.day === C.day); press('[data-black]', d => !!d.black === C.black); press('[data-pat]', d => d.pat === C.pat);
   $('#m').max = lineMax(); $('#m').value = c.m;
   const tm = trackMax(c.m, c.W, c.L, C.pat, C.tpat); $('#t').max = Math.max(1, tm); $('#t').value = c.t; $('#t').disabled = !tm;
   $('#to').textContent = c.t ? c.t + ' м' : tm ? 'нет' : 'не помещается рядом с линиями'; $('#tpat').hidden = !c.t || (c.m && C.pat !== 'frame'); press('[data-tpat]', d => d.tpat === C.tpat);
   const { segs, tr, heads, spots } = layout(c.n, c.m, c.t, c.W, c.L, C.pat, C.tpat), top = C.view === 'top';
-  $('#plan').hidden = top && !noGL; if (noGL || innerWidth > 820) html('#plan', plan(c, spots, segs, noGL, tr));
+  $('#plan').hidden = top && !noGL; if (noGL || innerWidth > 900) html('#plan', plan(c, spots, segs, noGL, tr));
   $('#dw').hidden = $('#dl').hidden = !top || noGL; $('#dw').textContent = num(c.W) + ' м'; $('#dl').textContent = num(c.L) + ' м';
   if (room3d) room3d.draw({ ...c, type: C.type || 'living', spots, segs, tr, heads, fin: C.fin, view: C.view, day: C.day, black: C.black,
     color: { mat: '#f4f2ee', satin: '#f1eeea', gloss: '#f2f3f4', color: COLORS[C.color][1], fabric: '#f0e9dc' }[C.fin],
     labels: (a, b) => { $('#dw').style.cssText = `left:${a[0]}px;top:${a[1]}px`; $('#dl').style.cssText = `left:${b[0]}px;top:${b[1]}px`; } }, moving === true);
 }
-/* 3D загружается, только когда человек долистал до расчёта */
-const near = new IntersectionObserver(e => {
-  if (!e.some(x => x.isIntersecting) || !D) return; near.disconnect();
-  import('./room3d.js?v=7').then(m => { room3d = m.createRoom($('#view3d')); }).catch(() => { noGL = true; $('#view3d').classList.add('flat'); }).then(() => { $('.load').remove(); drawCalc(); });
-}, { rootMargin: '700px' });
+/* 3D загружается заранее, когда человек подходит к расчёту, или сразу при открытии */
+let asked = false;
+function load3d() {
+  if (asked || !D) return; asked = true;
+  import('./room3d.js?v=8').then(m => { room3d = m.createRoom($('#view3d')); }).catch(() => { noGL = true; $('#view3d').classList.add('flat'); }).then(() => { $('.load').remove(); drawCalc(); });
+}
+const near = new IntersectionObserver(e => { if (e.some(x => x.isIntersecting)) { near.disconnect(); load3d(); } }, { rootMargin: '700px' });
+/* калькулятор: отдельный экран поверх сайта, у него своя ссылка #raschet */
+function openCalc() { load3d(); open($('#calc'), '#raschet'); drawCalc(); }
+$('#calcBack').onclick = () => close($('#calc'));
+/* клавиатура на телефоне закрывает низ экрана: сжимаем калькулятор до видимой части */
+if (window.visualViewport) { const vv = visualViewport, fit = () => { const k = innerHeight - vv.height > 120 && vv.scale < 1.05, s = $('.app').style; s.height = k ? vv.height + 'px' : ''; s.transform = k ? `translateY(${vv.offsetTop}px)` : ''; }; vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit); }
 $('#form').addEventListener('input', e => {
   const id = e.target.id;
   if (LIM[id]) { const v = read(id); e.target.classList.toggle('bad', v === null); if (v === null) return; setSize(id, v); }
@@ -256,6 +272,7 @@ $('#form').addEventListener('submit', e => {
 
 /* ---------- нажатия ---------- */
 document.addEventListener('click', e => {
+  if (e.target.closest('a[href="#raschet"]')) { e.preventDefault(); return openCalc(); }
   const b = e.target.closest('button'), im = e.target.closest('.card .strip');
   if (im) return openItem($('[data-open]', im.closest('.card')).dataset.open);
   if (!b) return; const d = b.dataset;
@@ -263,6 +280,9 @@ document.addEventListener('click', e => {
   else if (d.open) openItem(d.open);
   else if (d.add) toggle(d.add);
   else if (d.type) pickType(d.type);
+  else if (d.tab) { C.tab = d.tab; $('.pans').scrollTop = 0; drawCalc(); if (d.tab === 'sum' && innerWidth >= 900) $('[data-pan=sum]').scrollIntoView({ block: 'nearest' }); }
+  else if (d.sub) { C.sub = d.sub; drawCalc(); }
+  else if (d.n) { setSize(d.n, clamp(Math.round((C[d.n.toUpperCase()] + +d.by) * 10) / 10, LIM[d.n])); showSize(); later(); }
   else if (d.fin) { C.fin = d.fin; drawCalc(); }
   else if (d.col) { C.color = +d.col; drawCalc(); }
   else if (d.view) { C.view = d.view; drawCalc(); }
@@ -287,9 +307,9 @@ fetch('data.json?v=7').then(r => r.json()).then(j => {
   $$('[data-wa]').forEach(a => { a.href = waLink(a.dataset.wa); a.target = '_blank'; a.rel = 'noopener'; });
   $('#faq').innerHTML = D.faq.map(([q, a]) => `<details><summary>${esc(q)}</summary><p>${esc(a)}</p></details>`).join('');
   $('#contacts').innerHTML = `<div><dt>Телефон и WhatsApp</dt><dd><a href="tel:+${c.phone}">${esc(c.phoneText)}</a></dd></div><div><dt>Цех и образцы</dt><dd><a href="${c.map}" target="_blank" rel="noopener">${esc(c.address)}</a></dd></div><div><dt>Instagram</dt><dd><a href="https://www.instagram.com/${c.instagram}/" target="_blank" rel="noopener">@${esc(c.instagram)}</a></dd></div>`;
-  $('#asks').innerHTML = Object.entries(TYPES).map(([k, v]) => `<button type="button" data-type="${k}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[k]}"/></svg>${v[0]}</button>`).join('');
-  $('#types').innerHTML = Object.entries(TYPES).map(([k, v]) => `<button type="button" data-type="${k}">${v[0]}</button>`).join('');
+  $('#asks').innerHTML = $('#types').innerHTML = Object.entries(TYPES).map(([k, v]) => `<button type="button" data-type="${k}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[k]}"/></svg>${v[0]}</button>`).join('');
   $('#fin').innerHTML = Object.entries(FIN).map(([k, v]) => `<button type="button" data-fin="${k}">${v}</button>`).join('');
   $('#cols').innerHTML = COLORS.map((x, n) => `<button type="button" data-col="${n}" aria-label="${x[0]}" style="background:${x[1]}"></button>`).join('');
   drawList(); drawCalc(); badge(); near.observe($('#raschet'));
+  if (location.hash === '#raschet') { try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {} openCalc(); }
 }).catch(() => { $('#list').innerHTML = '<p class="empty">Каталог не загрузился. Обновите страницу.</p>'; });
