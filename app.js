@@ -7,7 +7,10 @@ const COLORS = [['Терракота', '#b4532f'], ['Графит', '#4a4d52'], 
 const FIN = { mat: 'Матовый', satin: 'Сатин', gloss: 'Глянец', color: 'Цветной', fabric: 'Ткань' };
 let D, group = '', room = '';
 let P = { items: [], calc: null, name: '', when: '', stage: '' };
-let C = { W: 4, L: 5, fin: 'mat', color: 0, spots: 8, black: false, pat: 'along', view: 'room', day: false };
+/* комнаты в расчёте: название и обычный размер */
+const TYPES = { living: ['Гостиная', 4, 5], bed: ['Спальня', 3.6, 4], kitchen: ['Кухня', 3, 3.8], kids: ['Детская', 3, 4], bath: ['Ванная', 2, 2.4], hall: ['Коридор', 1.8, 4.5], office: ['Офис', 5, 6], other: ['Другая', 4, 4] };
+const ICON = { living: 'M4 12V9a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3v3M2 13a2 2 0 0 1 4 0v2h12v-2a2 2 0 0 1 4 0v6H2zM5 19v2M19 19v2', bed: 'M3 20V5M3 16h18v4M21 16v-3a3 3 0 0 0-3-3h-7v6M7 13h.01', kitchen: 'M5 10h14v7a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3zM2 12h3M19 12h3M4 7h16M12 7V4', kids: 'M12 21a6 6 0 1 0 0-12 6 6 0 0 0 0 12zM7.5 10a3 3 0 1 1 2-4M16.500 10a3 3 0 1 0-2-4M10 14h.01M14 14h.01M10.500 17.500h3', bath: 'M2 12h20v2a5 5 0 0 1-5 5H7a5 5 0 0 1-5-5zM5 12V6a2.500 2.500 0 0 1 5 0M7 19v2M17 19v2', hall: 'M6 21V3h12v18M3 21h18M14 12h.01', office: 'M3 5h18v11H3zM12 16v4M8 20h8', other: 'M4 4h16v16H4zM4 9h16' };
+let C = { type: '', W: 4, L: 5, fin: 'mat', color: 0, spots: 8, own: false, sized: false, black: false, pat: 'along', view: 'room', day: false };
 try { P = { ...P, ...JSON.parse(localStorage.getItem(KEY)) }; } catch (e) {}
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(P)); } catch (e) {} };
 const waLink = t => `https://wa.me/${D.company.phone}?text=${encodeURIComponent(t)}`;
@@ -89,9 +92,19 @@ const read = id => { const v = parseFloat($('#' + id).value.replace(',', '.')); 
 const clamp = (v, [a, b]) => Math.max(a, Math.min(b, v));
 /* меняем один размер, остальные подстраиваются; поле, в котором печатают, не трогаем */
 function setSize(id, v) {
+  C.sized = true;
   if (id === 'a') { const k = Math.sqrt(v / (C.W * C.L)); C.W = clamp(C.W * k, LIM.w); C.L = clamp(v / C.W, LIM.l); C.W = clamp(v / C.L, LIM.w); }
   else C[id === 'w' ? 'W' : 'L'] = v;
   showSize(id);
+}
+/* света не больше, чем помещается в комнату; пока человек сам не выбрал споты, их число растёт с площадью */
+const spotMax = () => Math.min(40, Math.max(4, Math.floor(C.W * C.L * 2)));
+const spotN = () => { const S = C.W * C.L; return Math.min(spotMax(), C.own ? C.spots : Math.max(S < 3 ? 2 : 4, 2 * Math.round(S / 5))); };
+const lineMax = () => Math.max(2, Math.min(30, Math.floor(C.W * C.L * 1.2)));
+function pickType(t) {
+  C.type = t; if (!C.sized) { [, C.W, C.L] = TYPES[t]; showSize(); }
+  const first = !$('#ask').hidden; $('#ask').hidden = true; $('.cgrid').hidden = false; drawCalc();
+  if (first) $('.cgrid').scrollIntoView({ block: 'start' });
 }
 function showSize(skip) {
   const v = { w: C.W, l: C.L, a: C.W * C.L };
@@ -99,14 +112,14 @@ function showSize(skip) {
   $('#wr').value = C.W; $('#lr').value = C.L;
 }
 function calc() {
-  const W = C.W, L = C.L, m = +$('#m').value, S = W * L, per = 2 * (W + L), i = byId(C.fin), k = D.calc;
+  const W = C.W, L = C.L, n = spotN(), m = Math.min(lineMax(), +$('#m').value), S = W * L, per = 2 * (W + L), i = byId(C.fin), k = D.calc;
   const inst = !k.noInstall.includes(C.fin), fl = $('#fl').checked, tp = $('#tp').checked;
   const R = [[`Полотно ${FIN[C.fin].toLowerCase()}, ${num(S)} м²`, S * i.price], ['Монтаж', inst ? S * k.install : null]];
-  if (C.spots) R.push([`Споты, ${C.spots} шт`, C.spots * byId('spots').price]);
+  if (n) R.push([`Споты, ${n} шт`, n * byId('spots').price]);
   if (m) R.push([`Световые линии, ${m} м`, m * byId('lines').price]);
   if (fl) R.push([`Парящий профиль, ${num(per)} м`, per * byId('float').price]);
   if (tp) R.push([`Чёрная лента, ${num(per)} м`, per * k.tape]);
-  return { W, L, m, fl, tp, R, inst, total: Math.round(R.reduce((a, r) => a + (r[1] || 0), 0) / 100) * 100 };
+  return { W, L, n, m, fl, tp, R, inst, total: Math.round(R.reduce((a, r) => a + (r[1] || 0), 0) / 100) * 100 };
 }
 /* где стоят споты: ровная сетка, последний ряд по центру */
 function spotGrid(n, W, L) {
@@ -145,40 +158,42 @@ function plan(c, spots, segs, big) {
   const k = big ? 210 / Math.max(c.W, c.L) : (46 + 5 * Math.max(c.W, c.L)) / Math.max(c.W, c.L), w = c.W * k, h = c.L * k, f = n => n.toFixed(1);
   return `<svg width="${f(w + 46)}" height="${f(h + 24)}"><rect x="2" y="2" width="${f(w)}" height="${f(h)}" rx="2" fill="rgba(255,255,255,.14)" stroke="#fff" stroke-width="1.5"/><g transform="translate(${f(2 + w / 2)} ${f(2 + h / 2)})" stroke="#f3d3a4" stroke-width="2">${segs.map(s => `<path d="M${f(s[0] * k)} ${f(s[1] * k)}L${f(s[2] * k)} ${f(s[3] * k)}"/>`).join('')}${spots.map(s => `<circle cx="${f(s[0] * k)}" cy="${f(s[1] * k)}" r="1.6" fill="#fff" stroke="none"/>`).join('')}</g><text x="${f(2 + w / 2)}" y="${f(h + 18)}" text-anchor="middle">${num(c.W)}</text><text x="${f(w + 8)}" y="${f(h / 2 + 6)}">${num(c.L)}</text></svg>`;
 }
-let room3d = null, noGL = false;
-function drawCalc() {
+let room3d = null, noGL = false, wait = 0;
+const html = (s, h) => { const e = $(s); if (e._h !== h) e.innerHTML = e._h = h; };       // не трогаем страницу, если ничего не поменялось
+const later = () => { if (!wait) wait = requestAnimationFrame(() => { wait = 0; drawCalc(true); }); };
+function drawCalc(moving) {
   const c = calc(), press = (s, f) => $$(s).forEach(b => b.setAttribute('aria-pressed', f(b.dataset)));
-  $('#mo').textContent = c.m ? c.m + ' м' : 'нет'; $('#so').textContent = C.spots;
+  $('#mo').textContent = c.m ? c.m + ' м' : 'нет'; $('#so').textContent = c.n;
   $('#total').textContent = money(c.total);
-  $('#parts').innerHTML = c.R.map(r => `<li>${r[0]}<b>${r[1] === null ? 'после замера' : money(r[1])}</b></li>`).join('');
-  $('#fin').innerHTML = Object.entries(FIN).map(([k, v]) => `<button type="button" data-fin="${k}" aria-pressed="${k === C.fin}">${v}</button>`).join('');
-  $('#colors').hidden = C.fin !== 'color'; $('#spotc').hidden = !C.spots; $('#pat').hidden = !c.m;
-  $('#cols').innerHTML = COLORS.map((x, n) => `<button type="button" data-col="${n}" aria-label="${x[0]}" aria-pressed="${n === C.color}" style="background:${x[1]}"></button>`).join('');
+  html('#parts', c.R.map(r => `<li>${r[0]}<b>${r[1] === null ? 'после замера' : money(r[1])}</b></li>`).join(''));
+  $('#colors').hidden = C.fin !== 'color'; $('#spotc').hidden = !c.n; $('#pat').hidden = !c.m;
+  press('[data-fin]', d => d.fin === C.fin); press('[data-col]', d => +d.col === C.color); press('#types [data-type]', d => d.type === C.type);
+  $('.seg.right').hidden = C.type === 'bath' || C.type === 'hall';                       // там нет окна
   press('[data-view]', d => d.view === C.view); press('[data-day]', d => !!d.day === C.day); press('[data-black]', d => !!d.black === C.black); press('[data-pat]', d => d.pat === C.pat);
-  const segs = lineSegs(c.m, c.W, c.L), spots = avoid(spotGrid(C.spots, c.W, c.L), segs, c.W, c.L), top = C.view === 'top';
-  $('#plan').hidden = top && !noGL; $('#plan').innerHTML = plan(c, spots, segs, noGL);
+  const segs = lineSegs(c.m, c.W, c.L), spots = avoid(spotGrid(c.n, c.W, c.L), segs, c.W, c.L), top = C.view === 'top';
+  $('#plan').hidden = top && !noGL; if (noGL || innerWidth > 820) html('#plan', plan(c, spots, segs, noGL));
   $('#dw').hidden = $('#dl').hidden = !top || noGL; $('#dw').textContent = num(c.W) + ' м'; $('#dl').textContent = num(c.L) + ' м';
-  if (room3d) room3d.draw({ ...c, spots, segs, fin: C.fin, view: C.view, day: C.day, black: C.black,
+  if (room3d) room3d.draw({ ...c, type: C.type || 'living', spots, segs, fin: C.fin, view: C.view, day: C.day, black: C.black,
     color: { mat: '#f4f2ee', satin: '#f1eeea', gloss: '#f2f3f4', color: COLORS[C.color][1], fabric: '#f0e9dc' }[C.fin],
-    labels: (a, b) => { $('#dw').style.cssText = `left:${a[0]}px;top:${a[1]}px`; $('#dl').style.cssText = `left:${b[0]}px;top:${b[1]}px`; } });
+    labels: (a, b) => { $('#dw').style.cssText = `left:${a[0]}px;top:${a[1]}px`; $('#dl').style.cssText = `left:${b[0]}px;top:${b[1]}px`; } }, moving === true);
 }
 /* 3D загружается, только когда человек долистал до расчёта */
 const near = new IntersectionObserver(e => {
   if (!e.some(x => x.isIntersecting) || !D) return; near.disconnect();
-  import('./room3d.js?v=4').then(m => { room3d = m.createRoom($('#view3d')); }).catch(() => { noGL = true; $('#view3d').classList.add('flat'); }).then(() => { $('.load').remove(); drawCalc(); });
+  import('./room3d.js?v=5').then(m => { room3d = m.createRoom($('#view3d')); }).catch(() => { noGL = true; $('#view3d').classList.add('flat'); }).then(() => { $('.load').remove(); drawCalc(); });
 }, { rootMargin: '700px' });
 $('#form').addEventListener('input', e => {
   const id = e.target.id;
   if (LIM[id]) { const v = read(id); e.target.classList.toggle('bad', v === null); if (v === null) return; setSize(id, v); }
   if (id === 'wr') (setSize('w', +e.target.value), showSize()); if (id === 'lr') (setSize('l', +e.target.value), showSize());
-  drawCalc();
+  later();
 });
 $('#form').addEventListener('focusout', e => { if (LIM[e.target.id]) { e.target.classList.remove('bad'); showSize(); } });
 $('#form').addEventListener('focusin', e => { if (LIM[e.target.id]) e.target.select(); });
 $('#form').addEventListener('submit', e => {
   e.preventDefault(); const c = calc(), t = [FIN[C.fin].toLowerCase() + (C.fin === 'color' ? ` (${COLORS[C.color][0].toLowerCase()})` : '')];
-  if (C.spots) t.push(`споты ${C.black ? 'чёрные' : 'белые'} ${C.spots} шт`); if (c.m) t.push(`линии ${c.m} м (${{ along: 'полосы', frame: 'рамка', zig: 'зигзаг' }[C.pat]})`); if (c.fl) t.push('парящий профиль'); if (c.tp) t.push('чёрная лента'); if (!c.inst) t.push('без монтажа');
-  P.calc = { size: `${num(c.W)} × ${num(c.L)} м (${num(c.W * c.L)} м²)`, text: t.join(', '), total: c.total };
+  if (c.n) t.push(`споты ${C.black ? 'чёрные' : 'белые'} ${c.n} шт`); if (c.m) t.push(`линии ${c.m} м (${{ along: 'полосы', frame: 'рамка', zig: 'зигзаг' }[C.pat]})`); if (c.fl) t.push('парящий профиль'); if (c.tp) t.push('чёрная лента'); if (!c.inst) t.push('без монтажа');
+  P.calc = { size: `${C.type && C.type !== 'other' ? TYPES[C.type][0] + ', ' : ''}${num(c.W)} × ${num(c.L)} м (${num(c.W * c.L)} м²)`, text: t.join(', '), total: c.total };
   save(); badge(); drawProj(); open($('#proj'));
 });
 
@@ -190,13 +205,14 @@ document.addEventListener('click', e => {
   if (d.g !== undefined) { group = d.g; drawList(); }
   else if (d.open) openItem(d.open);
   else if (d.add) toggle(d.add);
+  else if (d.type) pickType(d.type);
   else if (d.fin) { C.fin = d.fin; drawCalc(); }
   else if (d.col) { C.color = +d.col; drawCalc(); }
   else if (d.view) { C.view = d.view; drawCalc(); }
   else if (d.day !== undefined) { C.day = !!d.day; drawCalc(); }
   else if (d.black !== undefined) { C.black = !!d.black; drawCalc(); }
   else if (d.pat) { C.pat = d.pat; drawCalc(); }
-  else if (d.s) { C.spots = Math.max(0, Math.min(40, C.spots + +d.s)); drawCalc(); }
+  else if (d.s) { C.spots = Math.max(0, Math.min(spotMax(), spotN() + +d.s)); C.own = true; drawCalc(); }
   else if (d.k) { P[d.k] = P[d.k] === d.v ? '' : d.v; save(); drawProj(); }
   else if (d.del) { if (d.del === 'calc') { P.calc = null; save(); badge(); } else toggle(d.del); drawProj(); }
   else if (b.id === 'basket') { drawProj(); open($('#proj')); }
@@ -213,5 +229,9 @@ fetch('data.json').then(r => r.json()).then(j => {
   $$('[data-wa]').forEach(a => { a.href = waLink(a.dataset.wa); a.target = '_blank'; a.rel = 'noopener'; });
   $('#faq').innerHTML = D.faq.map(([q, a]) => `<details><summary>${esc(q)}</summary><p>${esc(a)}</p></details>`).join('');
   $('#contacts').innerHTML = `<div><dt>Телефон и WhatsApp</dt><dd><a href="tel:+${c.phone}">${esc(c.phoneText)}</a></dd></div><div><dt>Цех и образцы</dt><dd><a href="${c.map}" target="_blank" rel="noopener">${esc(c.address)}</a></dd></div><div><dt>Instagram</dt><dd><a href="https://www.instagram.com/${c.instagram}/" target="_blank" rel="noopener">@${esc(c.instagram)}</a></dd></div>`;
-  drawList(); drawCalc(); badge(); near.observe($('.stage'));
+  $('#asks').innerHTML = Object.entries(TYPES).map(([k, v]) => `<button type="button" data-type="${k}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[k]}"/></svg>${v[0]}</button>`).join('');
+  $('#types').innerHTML = Object.entries(TYPES).map(([k, v]) => `<button type="button" data-type="${k}">${v[0]}</button>`).join('');
+  $('#fin').innerHTML = Object.entries(FIN).map(([k, v]) => `<button type="button" data-fin="${k}">${v}</button>`).join('');
+  $('#cols').innerHTML = COLORS.map((x, n) => `<button type="button" data-col="${n}" aria-label="${x[0]}" style="background:${x[1]}"></button>`).join('');
+  drawList(); drawCalc(); badge(); near.observe($('#raschet'));
 }).catch(() => { $('#list').innerHTML = '<p class="empty">Каталог не загрузился. Обновите страницу.</p>'; });

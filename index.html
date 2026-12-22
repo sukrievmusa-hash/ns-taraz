@@ -8,7 +8,7 @@
 <link rel="icon" href="img/icon.png">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geologica:wght@400;500;600;700&display=swap">
-<link rel="stylesheet" href="style.css?v=4">
+<link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
 <header class="top">
@@ -46,7 +46,8 @@
   <div class="wrap">
     <h2>Соберите свой потолок</h2>
     <p class="lead">Меняйте размеры и свет: комната и цена обновляются сразу. Мебель нарисована в настоящем размере, а комнату можно повернуть пальцем.</p>
-    <div class="cgrid">
+    <div class="ask" id="ask"><h3>Какая это комната?</h3><div id="asks"></div></div>
+    <div class="cgrid" hidden>
       <div class="stage">
         <div class="view" id="view3d"><p class="load">Рисуем комнату…</p>
           <div class="seg left"><button type="button" data-view="room" aria-pressed="true">Комната</button><button type="button" data-view="top" aria-pressed="false">Потолок</button></div>
@@ -55,6 +56,7 @@
         </div>
         <div class="sum"><span>Примерно</span><output id="total"></output></div></div>
       <form id="form" autocomplete="off">
+        <fieldset><legend>Комната</legend><div class="chips" id="types"></div></fieldset>
         <div>
           <div class="dims">
             <label>Ширина, м<input type="text" inputmode="decimal" id="w" value="4" maxlength="5"></label><i>×</i>
@@ -108,6 +110,6 @@
 <button class="basket" id="basket" hidden><span>Мой проект</span><b id="count"></b></button>
 <dialog id="item" aria-label="Описание потолка"></dialog>
 <dialog id="proj" aria-label="Мой проект"></dialog>
-<script src="app.js?v=4"></script>
+<script src="app.js?v=5"></script>
 </body>
 </html>

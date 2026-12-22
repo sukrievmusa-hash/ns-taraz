@@ -1,6 +1,7 @@
 /* Комната в 3D. Все размеры в метрах. Освещение считается на процессоре в карты света,
    поэтому кадр рисуется только при изменении и телефон не греется. */
 import * as T from './vendor/three.js';
+import { createFurniture } from './rooms.js?v=5';
 
 const H = 2.8, PI = Math.PI;
 const canvas = (w, h, f) => { const c = document.createElement('canvas'); c.width = w; c.height = h; f(c.getContext('2d'), w, h); return c; };
@@ -26,6 +27,11 @@ const rugT = tex(canvas(256, 256, (g, w, h) => {
   for (let i = 0; i < 9000; i++) { g.fillStyle = rnd() > .5 ? 'rgba(255,250,240,.22)' : 'rgba(90,70,50,.16)'; g.fillRect(rnd() * w, rnd() * h, 2, 2); }
   g.strokeStyle = 'rgba(120,96,72,.6)'; g.lineWidth = 5; g.strokeRect(14, 14, w - 28, h - 28);
 }));
+const tiles = (n, m, c, line) => tex(canvas(512, 512, (g, w, h) => {
+  g.fillStyle = line; g.fillRect(0, 0, w, h);
+  for (let y = 0; y < m; y++) for (let x = 0; x < n; x++) { g.fillStyle = `hsl(${c[0]},${c[1]}%,${c[2] + rnd() * 3}%)`; g.fillRect(x * w / n + 1.5, y * h / m + 1.5, w / n - 3, h / m - 3); }
+}), true);
+const tileW = tiles(2, 4, [36, 14, 88], '#b9b1a6'), tileF = tiles(2, 2, [30, 8, 62], '#8d867e');      // 1,2 × 1,2 м
 const art = tex(canvas(128, 160, (g, w, h) => {
   g.fillStyle = '#efe8dd'; g.fillRect(0, 0, w, h); g.fillStyle = '#b87548'; g.beginPath(); g.arc(74, 62, 30, 0, 7); g.fill();
   g.fillStyle = '#5b4a3f'; g.beginPath(); g.moveTo(0, 160); g.quadraticCurveTo(40, 78, 128, 118); g.lineTo(128, 160); g.fill();
@@ -47,10 +53,11 @@ export function createRoom(box) {
   R.setClearColor('#1b1613'); box.append(R.domElement);
   const scene = new T.Scene(), cam = new T.PerspectiveCamera(60, 1, .05, 80);
   const hemi = new T.HemisphereLight('#fff6e8', '#8d7763', 1), sun = new T.DirectionalLight('#fff3e0', 1); sun.position.set(.6, 3, 2); scene.add(hemi, sun);
-  let room = null, up = null, down = null, S = null, yaw = 0, pitch = 0, raf = 0, dirty = false, plainM = [];
+  let S = null, yaw = 0, pitch = 0, raf = 0, dirty = false, U = {};
 
   const lam = (c, o) => new T.MeshLambertMaterial({ color: c, ...o });
-  const M = { sofa: lam('#a49a8f'), pillow: lam('#b87548'), pillow2: lam('#e9e0d4'), oak: lam('#a97c55'), dark: lam('#2a2624'), white: lam('#f3efe9'), leaf: lam('#5f7a4c'), pot: lam('#d8d0c6'), rug: lam('#ffffff', { map: rugT }), art: lam('#ffffff', { map: art }), curtain: lam('#d9cfc2', { side: T.DoubleSide }) };
+  const M = { sofa: lam('#a49a8f'), pillow: lam('#b87548'), pillow2: lam('#e9e0d4'), linen: lam('#e3d9cb'), oak: lam('#a97c55'), oak2: lam('#b48860'), dark: lam('#2a2624'), white: lam('#f3efe9'), front: lam('#ddd5c9'), leaf: lam('#5f7a4c'), kid: lam('#7f9fb0'), pot: lam('#d8d0c6'), steel: lam('#b9bbbc'),
+    mirror: lam('#c9d3d6', { emissive: '#2a3032' }), glass: lam('#dfeef0', { transparent: true, opacity: .2, depthWrite: false }), water: lam('#c5dadd'), tileP: lam('#ece6dc'), rug: lam('#ffffff', { map: rugT }), art: lam('#ffffff', { map: art }), curtain: lam('#d9cfc2', { side: T.DoubleSide }) };
   const glow = (map, c, o) => new T.MeshBasicMaterial({ map, color: c, opacity: o, transparent: true, blending: T.AdditiveBlending, depthWrite: false, toneMapped: false });
   const LAMP = new T.MeshBasicMaterial({ color: '#ffffff', toneMapped: false }), LED = new T.MeshBasicMaterial({ color: '#ffe3b0', toneMapped: false });
   const G = { spot: glow(radial, '#ffe9c8', .16), line: glow(band, '#fff4e2', .16), shade: new T.MeshBasicMaterial({ map: radial, color: '#2a211a', transparent: true, opacity: .4, depthWrite: false }), rim: new T.MeshBasicMaterial({ color: '#d9d4cc' }), edge: new T.MeshBasicMaterial({ color: '#8d867e' }) };
@@ -71,7 +78,7 @@ export function createRoom(box) {
     if (L.fl) w = kind === 'wall' ? 1.5 * Math.exp(-(H - p.y) / .16) + .5 * Math.exp(-(H - p.y) / .6) : kind === 'ceil' ? .1 * Math.exp(-ed / .1) : 0;
     return [e, w];
   }
-  const ALB = { floor: [.42, .29, .18], wall: [.7, .64, .57] };
+  const ALB = { wood: [.42, .29, .18], tile: [.46, .43, .4], wall: [.7, .64, .57] };
   const WARM = [1, .74, .45];
   function bounce(P, n, L) {
     const o = [0, 0, 0];
@@ -88,18 +95,20 @@ export function createRoom(box) {
     for (const [m, w, h, kind] of list) {
       if (kind === 'ceil') continue; m.updateMatrixWorld(); const n = new T.Vector3(0, 0, 1).applyEuler(m.rotation), nx = 8, ny = kind === 'floor' ? 8 : 4;
       for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
-        const p = m.localToWorld(new T.Vector3(((i + .5) / nx - .5) * w, ((j + .5) / ny - .5) * h, 0)), [e, q] = direct(p, n, kind, L, 1), A = ALB[kind];
+        const p = m.localToWorld(new T.Vector3((i + .5) / nx - .5, (j + .5) / ny - .5, 0)), [e, q] = direct(p, n, kind, L, 1), A = ALB[kind === 'floor' ? L.floor : kind];
         L.patch.push({ p, n, a: w * h / nx / ny, c: [0, 1, 2].map(k => A[k] * (e * L.tint[k] + q * WARM[k] * .8)) });
       }
     }
   }
-  function light(mesh, w, h, kind, L) {
-    const nx = 64, ny = 48, gx = 14, gy = 11, a = new Uint16Array(nx * ny * 4), p = new T.Vector3(), n = new T.Vector3(0, 0, 1).applyEuler(mesh.rotation), half = T.DataUtils.toHalfFloat, B = [];
+  /* fine = false: грубая сетка, пока палец двигает ползунок; карты света живут всё время и только переписываются */
+  const map2 = (nx, ny) => { const t = new T.DataTexture(new Uint16Array(nx * ny * 4), nx, ny, T.RGBAFormat, T.HalfFloatType); t.magFilter = t.minFilter = T.LinearFilter; return t; };
+  function light(mesh, w, h, kind, L, fine) {
+    const [nx, ny, gx, gy] = fine ? [64, 48, 14, 11] : [32, 24, 8, 7], lm = mesh.userData.lm || (mesh.userData.lm = {}), t = lm[nx] || (lm[nx] = map2(nx, ny)), a = t.image.data, p = new T.Vector3(), n = new T.Vector3(0, 0, 1).applyEuler(mesh.rotation), half = T.DataUtils.toHalfFloat, B = [];
     mesh.updateMatrixWorld();
-    for (let j = 0; j < gy; j++) for (let i = 0; i < gx; i++) B.push(bounce(mesh.localToWorld(p.set((i / (gx - 1) - .5) * w * .985, (j / (gy - 1) - .5) * h * .985, 0)), n, L));
+    for (let j = 0; j < gy; j++) for (let i = 0; i < gx; i++) B.push(bounce(mesh.localToWorld(p.set((i / (gx - 1) - .5) * .985, (j / (gy - 1) - .5) * .985, 0)), n, L));
     for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
       const u = i / (nx - 1), v = j / (ny - 1), ed = Math.min(u * w, (1 - u) * w, v * h, (1 - v) * h);
-      mesh.localToWorld(p.set((u - .5) * w, (v - .5) * h, 0));
+      mesh.localToWorld(p.set(u - .5, v - .5, 0));
       const [e, q] = direct(p, n, kind, L, ed);
       const X = Math.min(gx - 1.001, u * (gx - 1)), Y = Math.min(gy - 1.001, v * (gy - 1)), x0 = X | 0, y0 = Y | 0, fx = X - x0, fy = Y - y0, k0 = y0 * gx + x0;
       const c = d => 1 - .2 * Math.exp(-d / .14); let ao = 1;
@@ -112,152 +121,146 @@ export function createRoom(box) {
       }
       a[k + 3] = half(1);
     }
-    const t = new T.DataTexture(a, nx, ny, T.RGBAFormat, T.HalfFloatType); t.magFilter = t.minFilter = T.LinearFilter; t.needsUpdate = true; return t;
+    t.needsUpdate = true; return t;
   }
 
   /* ---------- отражения ----------
      Зеркальная комната рисуется в отдельную картинку, а полотно и лак пола берут из неё цвет:
      сильнее под скользящим углом (Френель), у сатина ещё и размыто. */
   const target = () => new T.WebGLRenderTarget(4, 4, { type: T.HalfFloatType, samples: 4, generateMipmaps: true, minFilter: T.LinearMipmapLinearFilter });
-  const RT = { up: target(), down: target() }, RES = { value: new T.Vector2(1, 1) };
-  const shiny = (mat, rt, f0, f1, pw, lod, wob) => {
+  const RT = { sharp: target(), up: target(), down: target() }, REF = { up: { value: RT.up.texture }, down: { value: RT.down.texture } }, SH = { up: { value: 0 }, down: { value: 0 } }, RES = { value: new T.Vector2(1, 1) };
+  const shiny = (mat, k, f0, f1, pw, lod, wob) => {
     mat.onBeforeCompile = sh => {
-      Object.assign(sh.uniforms, { tRef: { value: rt.texture }, uRes: RES, uF: { value: new T.Vector4(f0, f1, pw, lod) }, uWob: { value: wob } });
+      Object.assign(sh.uniforms, { tRef: REF[k], uShift: SH[k], uRes: RES, uF: { value: new T.Vector4(f0, f1, pw, lod) }, uWob: { value: wob } });
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW;').replace('#include <project_vertex>', '#include <project_vertex>\nvW=(modelMatrix*vec4(transformed,1.)).xyz;');
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vW;uniform sampler2D tRef;uniform vec2 uRes;uniform vec4 uF;uniform float uWob;')
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vW;uniform sampler2D tRef;uniform vec2 uRes;uniform vec4 uF;uniform float uWob,uShift;')
         .replace('#include <opaque_fragment>', `
           vec3 V=normalize(cameraPosition-vW);float F=uF.x+uF.y*pow(1.-abs(V.y),uF.z);
           vec2 q=gl_FragCoord.xy/uRes+uWob*vec2(sin(vW.x*2.1+vW.z*1.3)+.5*sin(vW.z*3.7),sin(vW.z*1.9-vW.x*1.1));
           vec3 rf=vec3(0.);float R=uF.w>0.?exp2(uF.w)*.9:0.;
-          for(int i=0;i<12;i++){float a=float(i)*2.39996,d=sqrt((float(i)+.5)/12.)*R;rf+=textureLod(tRef,q+vec2(cos(a),sin(a))*d/uRes,uF.w).rgb;}
+          for(int i=0;i<12;i++){float a=float(i)*2.39996,d=sqrt((float(i)+.5)/12.)*R;rf+=textureLod(tRef,q+vec2(cos(a),sin(a))*d/uRes,max(0.,uF.w-uShift)).rgb;}
           outgoingLight=mix(outgoingLight,rf/12.,clamp(F,0.,1.));
           #include <opaque_fragment>`);
     };
     mat.customProgramCacheKey = () => 'shiny'; return mat;
   };
 
-  function build() {
-    if (room) { room.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.userData.own) { o.material.lightMap && o.material.lightMap.dispose(); o.material.map && o.userData.tex && o.material.map.dispose(); o.material.dispose(); } }); scene.remove(room, up, down); }
-    const { W, L } = S, g = room = new T.Group(), drop = S.fl ? .07 : 0, HC = H - drop;
-    const add = (geo, mat, x, y, z, parent = g) => { const m = new T.Mesh(geo, mat); m.position.set(x, y, z); parent.add(m); return m; };
-    const rb = (w, h, d, mat, x, y, z, parent, r = .04) => add(new T.RoundedBoxGeometry(w, h, d, 3, Math.min(r, w / 2, h / 2, d / 2)), mat, x, y, z, parent);
-    const bx = (w, h, d, mat, x, y, z, parent) => add(new T.BoxGeometry(w, h, d), mat, x, y, z, parent);
+  /* ---------- сцена ----------
+     Все предметы создаются один раз. При смене размеров меняются только положение и масштаб,
+     поэтому видеокарте не нужно заново собирать шейдеры и картинка не подвисает. */
+  const room = new T.Group(), ghost = new T.Group(), flat = new T.Group(), F = new T.Group(), winG = new T.Group(), curt = new T.Group(); scene.add(room, ghost); room.add(flat, F, winG, curt);
+  const arrange = createFurniture(M, F), UB = new T.BoxGeometry(1, 1, 1), UP = new T.PlaneGeometry(1, 1);
+  const mesh = (geo, mat, parent = room) => { const m = new T.Mesh(geo, mat); parent.add(m); return m; };
+  const set = (m, w, h, d, x, y, z) => { m.scale.set(w, h, d); m.position.set(x, y, z); return m; };
+  const four = mat => [0, 1, 2, 3].map(() => mesh(UB, mat));
+  const ring = (a, on, W, L, w, h, y, e) => { a.forEach(m => { m.visible = on; }); if (on) [-1, 1].forEach((k, i) => { set(a[i], W, h, w, 0, y, k * (L / 2 - e)); set(a[i + 2], w, h, L, k * (W / 2 - e), y, 0); }); };
+  const basic = o => { const m = new T.MeshBasicMaterial(o); m.dithering = true; return m; }, copyT = t => { const c = t.clone(); c.needsUpdate = true; return c; };
 
-    /* мебель в настоящих размерах: по ней видно, насколько комната велика */
-    const F = new T.Group(), shade = []; g.add(F);
-    const zc = Math.max(-L / 2 + 1.9, Math.min(-.1, -L / 2 + 2.6)), living = W >= 2.8 && L >= 3, xw = Math.min(W, 5.4) / 2;   // в широкой комнате диван стоит ближе к центру
-    if (living) {
-      const s = new T.Group(); s.position.set(-xw + .52, 0, zc); F.add(s); shade.push([-xw + .52, zc, .8, 2]);
-      rb(.92, .26, 2.15, M.sofa, 0, .25, 0, s); rb(.24, .62, 2.15, M.sofa, -.34, .47, 0, s, .08);
-      [-1, 1].forEach(k => { rb(.92, .5, .2, M.sofa, 0, .33, k * 1.0, s, .07); rb(.68, .16, .88, M.sofa, .08, .45, k * .45, s, .06); rb(.2, .42, .8, M.sofa, -.2, .7, k * .45, s, .08); });
-      const p1 = rb(.14, .4, .4, M.pillow, .0, .7, -.68, s, .07), p2 = rb(.14, .38, .38, M.pillow2, .02, .68, .66, s, .07); p1.rotation.z = p2.rotation.z = .3;
-      const rw = Math.min(2, W - 1.7); bx(rw, .015, 2.5, M.rug, -xw + 1.15 + rw / 2 - .3, .008, zc, F);
-      if (W >= 3.2) { const tx = -xw + 1.62; shade.push([tx, zc, .45, .8]); add(new T.CylinderGeometry(.36, .36, .035, 40), M.oak, tx, .4, zc, F); add(new T.CylinderGeometry(.13, .2, .38, 28), M.dark, tx, .2, zc, F); add(new T.CylinderGeometry(.05, .035, .12, 20), M.white, tx + .08, .48, zc + .1, F); }
-      [-.36, .36].forEach(k => { const f = bx(.025, .72, .56, M.dark, -W / 2 + .02, 1.62, zc + k, F); const a = add(new T.PlaneGeometry(.5, .66), M.art, .014, 0, 0, f); a.rotation.y = PI / 2; });
-    }
-    if (W >= 1.9 && L >= 2.2) {                                                // тумба и телевизор
-      const tz = living ? zc : -L / 2 + 1.4, x = W / 2 - .2; shade.push([x, tz, .34, 1.5]);
-      rb(.36, .34, 1.6, M.oak, x, .33, tz, F, .015); bx(.3, .16, 1.4, M.dark, x, .08, tz, F);
-      if (living) rb(.04, .7, 1.24, M.dark, W / 2 - .03, 1.28, tz, F, .01);
-    }
-    if (W >= 2.4) {                                                             // растение
-      const px = W / 2 - .34, pz = -L / 2 + .36; shade.push([px, pz, .25, .25]); add(new T.CylinderGeometry(.16, .12, .32, 24), M.pot, px, .16, pz, F);
-      for (let i = 0; i < 15; i++) { const a = i * 2.4, q = .1 + (i % 4) * .045, m = add(new T.SphereGeometry(.1, 10, 8), M.leaf, px + Math.cos(a) * q, .55 + i * .055, pz + Math.sin(a) * q, F); m.scale.set(.55, 1.7, .14); m.rotation.set(Math.sin(a) * .7, -a, Math.cos(a) * -.7); }
-    }
-    if (L >= 6.8 && W >= 3.4) {                                                 // обеденная зона
-      const x = W / 2 - 1.35, z = Math.min(L / 2 - 2.6, zc + 3.1); shade.push([x, z, .9, 1.4]);
-      rb(.85, .04, 1.5, M.oak, x, .74, z, F, .015); [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([a, b]) => { bx(.05, .72, .05, M.dark, x + a * .36, .36, z + b * .66, F);
-        const c = new T.Group(); c.position.set(x + a * .62, 0, z + b * .36); F.add(c); rb(.42, .05, .42, M.pillow2, 0, .46, 0, c, .02); rb(.04, .42, .4, M.pillow2, a * .2, .7, 0, c, .02); [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([q, w]) => bx(.03, .45, .03, M.dark, q * .17, .225, w * .17, c)); });
-    }
+  const SF = [[0, 0], [0, PI / 2], [0, -PI / 2], [0, PI], [-PI / 2, 0], [PI / 2, 0]].map(([x, y], i) => { const m = mesh(UP, basic({})); m.rotation.set(x, y, 0); m.userData.kind = i < 4 ? 'wall' : i < 5 ? 'floor' : 'ceil'; m.userData.tile = copyT(i < 4 ? tileW : tileF); return m; });
+  const fl = SF[4], ce = SF[5], walls = SF.slice(0, 4), woodT = copyT(wood), linenT = copyT(linen);
+  const flMat = shiny(basic({ map: woodT }), 'down', .035, .5, 3, 2.2, 0), CE = { mat: basic({}), fabric: basic({ map: linenT }), gloss: shiny(basic({}), 'up', .34, .64, 2, 0, .0016), satin: shiny(basic({}), 'up', .12, .55, 2.8, 4, 0), color: shiny(basic({}), 'up', .03, .22, 2.8, 4.6, 0) };
+  const flPlain = basic({ map: woodT }), cePlain = basic({}); fl.material = flMat;
+  const gh = walls.map(m => { const c = mesh(UP, m.material, ghost); c.rotation.copy(m.rotation); return c; });   // стены рядом с отражением, чтобы размытие не темнило край
+  const STYLE = { living: ['#cdc1b3', '#bfb09e'], bed: ['#c9beb4', '#b5a497'], kitchen: ['#d2c9bc', '#c6baa9'], kids: ['#cbc9ba', '#b4bba6'], bath: ['#d8d0c6', '#cfc5b8', 1], hall: ['#cfc4b6', '#c2b4a2'], office: ['#cac5bd', '#b6b0a8'], other: ['#cdc1b3', '#bfb09e'] };
+
+  const plinth = four(M.white), rims = four(G.rim), leds = four(LED), tape = four(M.dark);
+  const pane = mesh(UP, new T.MeshBasicMaterial({ map: SKY.eve }), winG), bars = [0, 1, 2, 3, 4].map(() => mesh(UB, M.white, winG)), sill = mesh(UB, M.white, winG);
+  const wave = new T.PlaneGeometry(1, 1, 60, 1); { const a = wave.attributes.position; for (let i = 0; i < a.count; i++) a.setZ(i, Math.sin((a.getX(i) + .5) * PI * 13) * .035); wave.computeVertexNormals(); }
+  const curtains = [-1, 1].map(() => mesh(wave, M.curtain, curt));
+  /* споты: все одинаковые, рисуются одной командой */
+  const inst = (geo, mat, order, down, turn = 1) => { if (turn) geo.rotateX(PI / 2); const m = new T.InstancedMesh(geo, mat, 60), a = m.instanceMatrix.array; a.fill(0); for (let i = 0; i < 60; i++) a[i * 16] = a[i * 16 + 5] = a[i * 16 + 10] = a[i * 16 + 15] = 1; m.renderOrder = order; m.frustumCulled = false; m.userData.down = down; flat.add(m); return m; };
+  const torus = new T.TorusGeometry(.05, .009, 10, 36); torus.scale(1, 1, .8);
+  const WHITE = [inst(new T.CircleGeometry(.1, 32), G.shade, 3, .002), inst(torus, G.rim, 4, .003), inst(new T.CircleGeometry(.045, 28), LAMP, 4, .005), inst(new T.CircleGeometry(.17, 32), G.spot, 3, .0035)];
+  const BLACK = [inst(new T.CylinderGeometry(.042, .042, .1, 28), M.dark, 3, .05, 0), inst(new T.CircleGeometry(.033, 24), LAMP, 4, .101), inst(new T.CircleGeometry(.12, 28), G.shade, 3, .003)];
+  const strips = [];
+
+  function build(fine) {
+    const { W, L } = S, drop = S.fl ? .07 : 0, HC = H - drop, type = S.type || 'living', st = STYLE[type], hasWin = type !== 'bath' && type !== 'hall', day = S.day && hasWin;
+    const ww = Math.min(2.2, W * .5), wh = 1.55, wy = 1.6, wz = -L / 2, long = hasWin && type !== 'kitchen' && type !== 'office', cw = Math.min(.55, (W - ww) / 2 + .1);
+
+    const shade = arrange(type, W, L, long ? ww + 2 * cw - .2 : hasWin ? ww + .24 : 0).filter(r => r[1] - r[0] > .12 && r[3] - r[2] > .12).map(r => [(r[0] + r[1]) / 2, (r[2] + r[3]) / 2, (r[1] - r[0]) * .92, (r[3] - r[2]) * .92]);
 
     /* источники света */
-    const src = S.spots.map(([x, z]) => ({ x, z, p: 1.15, spot: 1 }));
+    const src = S.spots.map(([x, z]) => ({ x, z, p: 1.15, spot: 1 })), win = [];
     S.segs.forEach(([a, b, c, d]) => { const len = Math.hypot(c - a, d - b), n = Math.max(1, Math.round(len / .45)); for (let i = 0; i < n; i++) { const q = (i + .5) / n; src.push({ x: a + (c - a) * q, z: b + (d - b) * q, p: .62 * len / n }); } });
-    const ww = Math.min(2.2, W * .5), wh = 1.55, wy = 1.6, wz = -L / 2, win = [];
-    if (S.day) for (const x of [-.33, 0, .33]) for (const y of [-.25, .25]) win.push([x * ww, wy + y * wh, wz, 1.5 * ww * wh / 6]);
-    const Lt = { src, win, fl: S.fl, shade, base: S.day ? .06 : .03, tint: S.day ? [1, 1, 1] : [1, .95, .87], gain: 1, wb: [1, 1] };
+    if (day) for (const x of [-.33, 0, .33]) for (const y of [-.25, .25]) win.push([x * ww, wy + y * wh, wz, 1.5 * ww * wh / 6]);
+    const Lt = { src, win, fl: S.fl, shade, floor: st[2] ? 'tile' : 'wood', base: day ? .06 : .03, tint: day ? [1, 1, 1] : [1, .95, .87], gain: 1, wb: [1, 1] };
 
     /* стены, пол, потолок */
-    const list = [], surf = (w, h, x, y, z, rx, ry, kind, o) => { const m = add(new T.PlaneGeometry(w, h), new T.MeshBasicMaterial(o), x, y, z); m.rotation.set(rx, ry, 0); m.userData.own = true; m.material.dithering = true; list.push([m, w, h, kind]); return m; };
-    const own = (t, w, h, k) => { const c = t.clone(); c.needsUpdate = true; c.repeat.set(w / k, h / k); return c; };
-    const wall = { color: '#cdc1b3' };
-    surf(W, H, 0, H / 2, -L / 2, 0, 0, 'wall', { color: '#bfb09e' });
-    surf(L, H, -W / 2, H / 2, 0, 0, PI / 2, 'wall', wall); surf(L, H, W / 2, H / 2, 0, 0, -PI / 2, 'wall', wall); surf(W, H, 0, H / 2, L / 2, 0, PI, 'wall', wall);
-    const fl = surf(W, L, 0, 0, 0, -PI / 2, 0, 'floor', { map: own(wood, W, L, 2.4), }); fl.userData.tex = 1; shiny(fl.material, RT.down, .035, .5, 3, 2.2, 0);
-    const gap = S.fl ? .05 : 0;
-    const ce = surf(W - 2 * gap, L - 2 * gap, 0, HC, 0, PI / 2, 0, 'ceil', { color: S.color, ...(S.fin === 'fabric' ? { map: own(linen, W, L, .5) } : {}) }); ce.userData.tex = S.fin === 'fabric' ? 1 : 0;
-    const mirror = S.fin !== 'fabric' && S.fin !== 'mat';
-    if (S.fin === 'gloss') shiny(ce.material, RT.up, .34, .64, 2, 0, .0016); else if (mirror) shiny(ce.material, RT.up, S.fin === 'satin' ? .12 : .03, S.fin === 'satin' ? .55 : .22, 2.8, S.fin === 'satin' ? 4 : 4.6, 0);
+    const gap = S.fl ? .05 : 0, size = [[W, H], [L, H], [L, H], [W, H], [W, L], [W - 2 * gap, L - 2 * gap]], at = [[0, H / 2, -L / 2], [-W / 2, H / 2, 0], [W / 2, H / 2, 0], [0, H / 2, L / 2], [0, 0, 0], [0, HC, 0]];
+    SF.forEach((m, i) => { set(m, size[i][0], size[i][1], 1, ...at[i]); m.userData.tile.repeat.set(size[i][0] / 1.2, size[i][1] / 1.2); if (gh[i]) set(gh[i], size[i][0], size[i][1], 1, ...at[i]); });
+    const swap = (m, map) => { if (m.map !== map) { if (!m.map !== !map) m.needsUpdate = true; m.map = map; } };
+    walls.forEach((m, i) => { swap(m.material, st[2] ? m.userData.tile : null); m.material.color.set(st[i ? 0 : 1]); });
+    woodT.repeat.set(W / 2.4, L / 2.4); linenT.repeat.set(W / .5, L / .5); swap(flMat, st[2] ? fl.userData.tile : woodT); swap(flPlain, flMat.map);
+    const mat = CE[S.fin]; mat.color.set(S.color); cePlain.color.copy(mat.color); ce.material = mat; const mirror = S.fin !== 'fabric' && S.fin !== 'mat';
+
     /* экспозиция как у камеры: белый потолок должен выглядеть белым, но без света вечером темно */
-    patches(list, Lt);
+    const list = SF.map((m, i) => [m, size[i][0], size[i][1], m.userData.kind]); patches(list, Lt);
     const mid = [[0, 0], [.3, .3], [-.3, .3], [.3, -.3], [-.3, -.3]].map(([x, z]) => bounce(new T.Vector3(x * W, HC, z * L), new T.Vector3(0, -1, 0), Lt)).reduce((a, b) => a.map((v, i) => v + b[i] / 5), [0, 0, 0]).map((v, i) => v * 1.35 + Lt.base * Lt.tint[i]);
-    const goal = S.day ? 1.03 : 1.06 - Math.min(.3, S.m * .05) - (S.fl ? .1 : 0);   // рядом с линиями потолок темнее, чтобы свет читался
-    Lt.gain = goal / (mid[0] + (S.day ? .03 : .06)); Lt.wb = [Math.pow(mid[0] / mid[1], .92), Math.pow(mid[0] / mid[2], .92)];
-    for (const [m, w, h, kind] of list) m.material.lightMap = light(m, w, h, kind, Lt);
+    const goal = day ? 1.03 : 1.06 - Math.min(.3, S.m * .05) - (S.fl ? .1 : 0);   // рядом с линиями потолок темнее, чтобы свет читался
+    Lt.gain = goal / (mid[0] + (day ? .03 : .06)); Lt.wb = [Math.pow(mid[0] / mid[1], .84), Math.pow(mid[0] / mid[2], .84)];
+    for (const [m, w, h, kind] of list) { const t = light(m, w, h, kind, Lt, fine), a = m.material; if (!a.lightMap) a.needsUpdate = true; a.lightMap = t; }
+    [[flPlain, fl], [cePlain, ce]].forEach(([a, m]) => { if (!a.lightMap) a.needsUpdate = true; a.lightMap = m.material.lightMap; });
     const lev = Math.min(1, mid[0] * Lt.gain / goal + (S.fl ? .15 : 0)); hemi.intensity = .25 + 1.75 * lev; sun.intensity = .1 + 1.1 * lev;
 
-    // плинтус, окно, шторы
-    const bh = .08; bx(W, bh, .015, M.white, 0, bh / 2, -L / 2 + .008); [-1, 1].forEach(k => bx(.015, bh, L, M.white, k * (W / 2 - .008), bh / 2, 0));
-    add(new T.PlaneGeometry(ww, wh), new T.MeshBasicMaterial({ map: S.day ? SKY.day : SKY.eve, color: S.day ? '#ffffff' : '#c9c9d6' }), 0, wy, wz + .012).userData.own = 1;
-    [[0, wh / 2, ww + .1, .06], [0, -wh / 2, ww + .1, .06], [-ww / 2, 0, .06, wh], [ww / 2, 0, .06, wh], [0, 0, .05, wh]].forEach(([x, y, w, h]) => bx(w, h, .06, M.white, x, wy + y, wz + .03));
-    bx(ww + .24, .035, .2, M.white, 0, wy - wh / 2 - .04, wz + .1);
-    const cw = Math.min(.55, (W - ww) / 2 + .1);
-    [-1, 1].forEach(k => { const q = new T.PlaneGeometry(cw, HC - .04, 60, 1), a = q.attributes.position; for (let i = 0; i < a.count; i++) a.setZ(i, Math.sin((a.getX(i) / cw + .5) * PI * 13) * .035); q.computeVertexNormals(); add(q, M.curtain, k * (ww / 2 + cw / 2 - .1), (HC + .0) / 2, wz + .16); });
+    /* плинтус, окно, шторы */
+    ring(plinth, !st[2], W, L, .015, .08, .04, .008); plinth[1].visible = false;
+    winG.visible = hasWin; curt.visible = long;
+    if (hasWin) {
+      set(pane, ww, wh, 1, 0, wy, wz + .012); pane.material.map = day ? SKY.day : SKY.eve; pane.material.color.set(day ? '#ffffff' : '#c9c9d6');
+      [[0, wh / 2, ww + .1, .06], [0, -wh / 2, ww + .1, .06], [-ww / 2, 0, .06, wh], [ww / 2, 0, .06, wh], [0, 0, .05, wh]].forEach(([x, y, w, h], i) => set(bars[i], w, h, .06, x, wy + y, wz + .03));
+      set(sill, ww + .24, .035, .2, 0, wy - wh / 2 - .04, wz + .1);
+      curtains.forEach((m, i) => set(m, cw, HC - .04, 1, (i ? 1 : -1) * (ww / 2 + cw / 2 - .1), HC / 2, wz + .16));
+    }
 
     /* свет и узлы на потолке */
-    const lay = (geo, mat, x, y, z, o = 3) => { const m = add(geo, mat, x, y, z); m.rotation.x = PI / 2; m.renderOrder = o; return m; };
-    const flat = new T.Group(); g.add(flat); const top = m => { flat.add(m); return m; };
-    S.spots.forEach(([x, z]) => {
-      if (S.black) {                                                          // накладной чёрный цилиндр
-        add(new T.CylinderGeometry(.042, .042, .1, 28), M.dark, x, HC - .05, z); top(lay(new T.CircleGeometry(.033, 24), LAMP, x, HC - .101, z, 4)); top(lay(new T.CircleGeometry(.12, 28), G.shade, x, HC - .003, z));
-      } else {                                                                // встроенный: выпуклое кольцо, матовая линза, тень от кольца
-        top(lay(new T.CircleGeometry(.1, 32), G.shade, x, HC - .002, z)); const t = top(lay(new T.TorusGeometry(.05, .009, 10, 36), G.rim, x, HC - .003, z, 4)); t.scale.z = .8;
-        top(lay(new T.CircleGeometry(.045, 28), LAMP, x, HC - .005, z, 4)); top(lay(new T.CircleGeometry(.17, 32), G.spot, x, HC - .0035, z));
-      }
-    });
-    S.segs.forEach(([a, b, c, d]) => { const len = Math.hypot(c - a, d - b), an = Math.atan2(d - b, c - a), x = (a + c) / 2, z = (b + d) / 2;
-      const strip = (l, w, m, dy, o) => { const t = top(lay(new T.PlaneGeometry(l, w), m, x, HC - dy, z, o)); t.rotation.z = an; };
-      strip(len + .046, .046, G.edge, .003, 4); strip(len + .034, .034, LAMP, .005, 5); strip(len + .06, .15, G.line, .002, 3); });
-    // край полотна: белая вставка и тонкая тень у стены
-    if (!S.fl && !S.tp) [-1, 1].forEach(k => { bx(W, .008, .012, G.rim, 0, HC - .004, k * (L / 2 - .006)); bx(.012, .008, L, G.rim, k * (W / 2 - .006), HC - .004, 0); });
-    if (S.fl) { [-1, 1].forEach(k => { bx(W, .03, .012, LED, 0, H - .03, k * (L / 2 - .008)); bx(.012, .03, L, LED, k * (W / 2 - .008), H - .03, 0); }); }
-    if (S.tp) { const e = gap + .008; [-1, 1].forEach(k => { bx(W - 2 * gap, .012, .016, M.dark, 0, HC - .004, k * (L / 2 - e)); bx(.016, .012, L - 2 * gap, M.dark, k * (W / 2 - e), HC - .004, 0); }); }
-
-    /* отражения: зеркальная копия комнаты над глянцем и под лаком пола */
-    scene.add(g);
-    const copy = (hide, plain) => { const c = g.clone(); c.children[g.children.indexOf(hide)].visible = false; const m = c.children[g.children.indexOf(plain)], o = m.material; m.material = new T.MeshBasicMaterial({ color: o.color, map: o.map, lightMap: o.lightMap }); plainM.push(m.material); return c; };
-    plainM.forEach(m => m.dispose()); plainM = [];
-    up = new T.Group(); if (mirror) { up = copy(ce, fl); up.children[g.children.indexOf(flat)].visible = false; up.scale.y = -1; up.position.y = 2 * HC; }
-    down = copy(fl, ce); down.scale.y = -1; scene.add(up, down); Object.assign(g.userData, { ce, fl, flat, mirror });
-    g.userData.F = F;
+    [[WHITE, !S.black], [BLACK, S.black]].forEach(([a, on]) => a.forEach(m => { m.visible = on; m.count = Math.min(60, S.spots.length); if (!on) return; const q = m.instanceMatrix.array; S.spots.forEach(([x, z], i) => { q[i * 16 + 12] = x; q[i * 16 + 13] = HC - m.userData.down; q[i * 16 + 14] = z; }); m.instanceMatrix.needsUpdate = true; }));
+    while (strips.length < S.segs.length) strips.push([[G.edge, 4], [LAMP, 5], [G.line, 3]].map(([m, o]) => { const s = mesh(UP, m, flat); s.rotation.x = PI / 2; s.renderOrder = o; return s; }));
+    strips.forEach((a, i) => { const s = S.segs[i]; a.forEach(m => { m.visible = !!s; }); if (!s) return; const [x0, z0, x1, z1] = s, len = Math.hypot(x1 - x0, z1 - z0), an = Math.atan2(z1 - z0, x1 - x0);
+      [[.046, .046, .003], [.034, .034, .005], [.06, .15, .002]].forEach(([e, w, dy], k) => { set(a[k], len + e, w, 1, (x0 + x1) / 2, HC - dy, (z0 + z1) / 2); a[k].rotation.z = an; }); });
+    ring(rims, !S.fl && !S.tp, W, L, .012, .008, HC - .004, .006);              // белая вставка по краю полотна
+    ring(leds, S.fl, W, L, .012, .03, H - .03, .008); ring(tape, S.tp, W - 2 * gap, L - 2 * gap, .016, .012, HC - .004, .008);
+    U = { mirror, HC };
   }
 
+  /* камера отходит назад, только пока в кадр не попадает ничего за пределами комнаты */
+  function back(want) {
+    cam.updateMatrixWorld(); let d = want; const v = new T.Vector3(), e = cam.position;
+    for (const x of [-1, 0, 1]) for (const y of [-1, 0, 1]) { v.set(x, y, .5).unproject(cam).sub(e); if (v.z > -1e-4) return 0; const t = 1 / -v.z;
+      if (v.x) d = Math.min(d, S.W / 2 / Math.abs(v.x * t)); if (v.y) d = Math.min(d, (v.y > 0 ? U.HC - e.y : e.y) / Math.abs(v.y * t)); }
+    return d * .97;
+  }
+  let live = 0, lastT = 0, lag = 0, scale = 1, settle = 0;                       // live: размер или камеру прямо сейчас двигают
   function frame() {
-    raf = 0; if (!S) return; if (dirty) { const t = performance.now(); build(); box.dataset.ms = Math.round(performance.now() - t); dirty = false; }
-    const w = box.clientWidth, h = box.clientHeight; if (!w || !h) return;
-    R.setPixelRatio(Math.min(devicePixelRatio || 1, 2)); R.setSize(w, h); cam.aspect = w / h;
-    const top = S.view === 'top'; const U = room.userData; U.F.visible = !top;
+    raf = 0; const w = box.clientWidth, h = box.clientHeight; if (!S || !w || !h) return;
+    const now = performance.now(); if (live && now - lastT < 250) { lag = lag * .7 + (now - lastT) * .3; if (lag > 42 && scale > .5) { scale -= .25; lag = 20; } } lastT = now;
+    if (dirty) { build(!live); dirty = false; }
+    const pr = Math.max(1, Math.min(devicePixelRatio || 1, 2) * (live ? scale : 1)), top = S.view === 'top'; if (R.getPixelRatio() !== pr) R.setPixelRatio(pr); const sz = R.getSize(new T.Vector2()); if (sz.x !== w || sz.y !== h) R.setSize(w, h); cam.aspect = w / h; F.visible = !top;
     if (top) {
       cam.fov = 28; const t = Math.tan(cam.fov * PI / 360), fit = (a, b) => Math.max(b / 2 / t, a / 2 / t / cam.aspect) * 1.24;
-      cam.up.set(0, 0, -1); cam.position.set(0, H - Math.max(fit(S.W, S.L), fit(4, 4)), 0); cam.lookAt(0, H, 0);
+      cam.up.set(0, 0, -1); cam.position.set(0, H - Math.max(fit(S.W, S.L), fit(3, 3)), 0); cam.lookAt(0, H, 0); cam.updateProjectionMatrix();
     } else {
       cam.fov = Math.min(68, 2 * Math.atan(Math.tan(42 * PI / 180) / cam.aspect) * 180 / PI); cam.up.set(0, 1, 0);
-      const z = S.L / 2 + (Math.min(1.7, S.W * .2) + .15) * Math.max(0, 1 - Math.abs(yaw) / .5) - .15; cam.position.set(0, 1.35, z);
-      cam.lookAt(Math.sin(yaw) * 5, 1.35 + Math.tan(.2 + pitch) * 5, z - Math.cos(yaw) * 5);
+      const z = S.L / 2; cam.position.set(0, 1.35, z); cam.lookAt(Math.sin(yaw) * 5, 1.35 + Math.tan(.2 + pitch) * 5, z - Math.cos(yaw) * 5); cam.updateProjectionMatrix();
+      cam.position.z = z + back(Math.min(1.7, .5 + S.W * .3));
     }
-    cam.updateProjectionMatrix();
-    /* проходы: отражение в потолке, отражение в полу, сама комната */
-    const pr = R.getPixelRatio(), pw = Math.round(w * pr), ph = Math.round(h * pr); RES.value.set(pw, ph);
-    const pass = (rt, m, hide) => { rt.setSize(pw, ph); hide.forEach(o => { o.visible = false; }); up.visible = m === up; down.visible = m === down; R.setRenderTarget(rt); R.render(scene, cam); hide.forEach(o => { o.visible = true; }); };
-    if (U.mirror) pass(RT.up, up, [U.ce, U.flat, U.fl]); if (!top) pass(RT.down, down, [U.fl, U.ce]);
-    up.visible = down.visible = false; R.setRenderTarget(null); R.render(scene, cam);
+    /* проходы: отражение в потолке, отражение в полу, сама комната. Размытым отражениям хватает половины точек */
+    const pw = Math.round(w * pr), ph = Math.round(h * pr), sharp = S.fin === 'gloss' && !live; RES.value.set(pw, ph);
+    const pass = (rt, k, plane, hide, sub, subMat) => { const f = k ? 1 : .5; rt.setSize(Math.max(4, Math.round(pw * f)), Math.max(4, Math.round(ph * f))); const was = sub.material; sub.material = subMat; hide.forEach(o => { o.visible = false; }); ghost.visible = true; room.scale.y = -1; room.position.y = 2 * plane;
+      R.setRenderTarget(rt); R.render(scene, cam); room.scale.y = 1; room.position.y = 0; ghost.visible = false; hide.forEach(o => { o.visible = true; }); sub.material = was; };
+    if (U.mirror) { const rt = sharp ? RT.sharp : RT.up; pass(rt, sharp, U.HC, [ce, flat], fl, flPlain); REF.up.value = rt.texture; SH.up.value = sharp ? 0 : 1; }
+    if (!top) { SH.down.value = 1; pass(RT.down, 0, 0, [fl], ce, cePlain); }
+    ghost.visible = false; R.setRenderTarget(null); R.render(scene, cam);
     if (top && S.labels) { const q = (x, z) => { const p = new T.Vector3(x, H, z).project(cam); return [(p.x + 1) / 2 * w, (1 - p.y) / 2 * h]; }; S.labels(q(0, -S.L / 2), q(-S.W / 2, 0)); }
+    box.dataset.ms = Math.round(performance.now() - now);
   }
   const ask = () => { if (!raf) raf = requestAnimationFrame(frame); };
+  /* после движения один раз рисуем в полном качестве */
+  const move = rebuild => { live = 1; clearTimeout(settle); settle = setTimeout(() => { live = 0; if (rebuild || move.re) dirty = true; move.re = 0; ask(); }, 180); if (rebuild) move.re = 1; ask(); };
   new ResizeObserver(ask).observe(box);
   let px = null;
   box.addEventListener('pointerdown', e => { px = [e.clientX, e.clientY, yaw, pitch]; });
-  addEventListener('pointermove', e => { if (!px || !S || S.view === 'top') return; yaw = Math.max(-.6, Math.min(.6, px[2] - (e.clientX - px[0]) * .004)); if (e.pointerType === 'mouse') pitch = Math.max(-.3, Math.min(.35, px[3] + (e.clientY - px[1]) * .003)); ask(); });
+  addEventListener('pointermove', e => { if (!px || !S || S.view === 'top') return; yaw = Math.max(-.6, Math.min(.6, px[2] - (e.clientX - px[0]) * .004)); if (e.pointerType === 'mouse') pitch = Math.max(-.3, Math.min(.15, px[3] + (e.clientY - px[1]) * .003)); move(0); });
   ['pointerup', 'pointercancel'].forEach(n => addEventListener(n, () => { px = null; }));
-  return { draw(s) { S = s; dirty = true; ask(); } };
+  return { draw(s, moving) { S = s; dirty = true; if (moving) move(1); else { live = 0; clearTimeout(settle); move.re = 0; ask(); } } };
 }
