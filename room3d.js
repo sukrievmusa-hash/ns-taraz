@@ -172,7 +172,9 @@ export function createRoom(box) {
   const torus = new T.TorusGeometry(.05, .009, 10, 36); torus.scale(1, 1, .8);
   const WHITE = [inst(new T.CircleGeometry(.1, 32), G.shade, 3, .002), inst(torus, G.rim, 4, .003), inst(new T.CircleGeometry(.045, 28), LAMP, 4, .005), inst(new T.CircleGeometry(.17, 32), G.spot, 3, .0035)];
   const BLACK = [inst(new T.CylinderGeometry(.042, .042, .1, 28), M.dark, 3, .05, 0), inst(new T.CircleGeometry(.033, 24), LAMP, 4, .101), inst(new T.CircleGeometry(.12, 28), G.shade, 3, .003)];
-  const strips = [];
+  /* магнитный трек: чёрная шина и светильники на ней */
+  const HEADS = [inst(new T.CylinderGeometry(.026, .026, .12, 24), M.dark, 3, .075, 0), inst(new T.CircleGeometry(.02, 20), LAMP, 4, .1355)];
+  const strips = [], rails = [];
 
   function build(fine) {
     const { W, L } = S, drop = S.fl ? .07 : 0, HC = H - drop, type = S.type || 'living', st = STYLE[type], hasWin = type !== 'bath' && type !== 'hall', day = S.day && hasWin;
@@ -183,6 +185,7 @@ export function createRoom(box) {
     /* источники света */
     const src = S.spots.map(([x, z]) => ({ x, z, p: 1.15, spot: 1 })), win = [];
     S.segs.forEach(([a, b, c, d]) => { const len = Math.hypot(c - a, d - b), n = Math.max(1, Math.round(len / .45)); for (let i = 0; i < n; i++) { const q = (i + .5) / n; src.push({ x: a + (c - a) * q, z: b + (d - b) * q, p: .62 * len / n }); } });
+    S.heads.forEach(([x, z]) => src.push({ x, z, p: .9, spot: 1 }));
     if (day) for (const x of [-.33, 0, .33]) for (const y of [-.25, .25]) win.push([x * ww, wy + y * wh, wz, 1.5 * ww * wh / 6]);
     const Lt = { src, win, fl: S.fl, shade, floor: st[2] ? 'tile' : 'wood', base: day ? .06 : .03, tint: day ? [1, 1, 1] : [1, .95, .87], gain: 1, wb: [1, 1] };
 
@@ -214,10 +217,12 @@ export function createRoom(box) {
     }
 
     /* свет и узлы на потолке */
-    [[WHITE, !S.black], [BLACK, S.black]].forEach(([a, on]) => a.forEach(m => { m.visible = on; m.count = Math.min(60, S.spots.length); if (!on) return; const q = m.instanceMatrix.array; S.spots.forEach(([x, z], i) => { q[i * 16 + 12] = x; q[i * 16 + 13] = HC - m.userData.down; q[i * 16 + 14] = z; }); m.instanceMatrix.needsUpdate = true; }));
+    [[WHITE, !S.black, S.spots], [BLACK, S.black, S.spots], [HEADS, S.heads.length > 0, S.heads]].forEach(([a, on, at]) => a.forEach(m => { m.visible = on; m.count = Math.min(60, at.length); if (!on) return; const q = m.instanceMatrix.array; at.slice(0, 60).forEach(([x, z], i) => { q[i * 16 + 12] = x; q[i * 16 + 13] = HC - m.userData.down; q[i * 16 + 14] = z; }); m.instanceMatrix.needsUpdate = true; }));
     while (strips.length < S.segs.length) strips.push([[G.edge, 4], [LAMP, 5], [G.line, 3]].map(([m, o]) => { const s = mesh(UP, m, flat); s.rotation.x = PI / 2; s.renderOrder = o; return s; }));
     strips.forEach((a, i) => { const s = S.segs[i]; a.forEach(m => { m.visible = !!s; }); if (!s) return; const [x0, z0, x1, z1] = s, len = Math.hypot(x1 - x0, z1 - z0), an = Math.atan2(z1 - z0, x1 - x0);
       [[.046, .046, .003], [.034, .034, .005], [.06, .15, .002]].forEach(([e, w, dy], k) => { set(a[k], len + e, w, 1, (x0 + x1) / 2, HC - dy, (z0 + z1) / 2); a[k].rotation.z = an; }); });
+    while (rails.length < S.tr.length) rails.push(mesh(UB, M.dark, flat));
+    rails.forEach((m, i) => { const s = S.tr[i]; m.visible = !!s; if (!s) return; const [x0, z0, x1, z1] = s; set(m, Math.hypot(x1 - x0, z1 - z0) + .026, .016, .026, (x0 + x1) / 2, HC - .008, (z0 + z1) / 2); m.rotation.y = -Math.atan2(z1 - z0, x1 - x0); });
     ring(rims, !S.fl && !S.tp, W, L, .012, .008, HC - .004, .006);              // белая вставка по краю полотна
     ring(leds, S.fl, W, L, .012, .03, H - .03, .008); ring(tape, S.tp, W - 2 * gap, L - 2 * gap, .016, .012, HC - .004, .008);
     U = { mirror, HC };
