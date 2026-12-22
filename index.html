@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NS натяжные потолки</title>
+<meta name="description" content="Каталог натяжных потолков в Таразе: матовые, глянцевые, парящие, световые линии. Цены сразу, расчёт под вашу комнату и бесплатный замер.">
+<link rel="icon" href="img/icon.png">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geologica:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <a class="logo" href="#start"><b>NS</b><span>натяжные потолки</span></a>
+  <nav><a href="#katalog">Каталог</a><a href="#raschet">Расчёт</a><a href="#zamer">Замер</a><a href="#voprosy">Вопросы</a><a href="#kontakty">Контакты</a></nav>
+  <a class="btn red" data-wa="Здравствуйте! Хочу узнать про натяжные потолки.">WhatsApp</a>
+</header>
+
+<main>
+<section class="hero" id="start">
+  <img src="img/paryaschii-1.jpg" alt="Спальня с парящим потолком и тёплой подсветкой">
+  <div class="in">
+    <h1>Натяжные потолки в&nbsp;Таразе</h1>
+    <p>Выберите потолок, сразу увидьте цену и позовите замерщика. Замер бесплатный.</p>
+    <div class="row"><a class="btn red" href="#katalog">Смотреть каталог</a><a class="btn glass" href="#raschet">Рассчитать цену</a></div>
+  </div>
+</section>
+<section class="facts">
+  <div><b>≈ 1 500 ₸/м²</b><span>матовый с монтажом</span></div>
+  <div><b>10 лет</b><span>гарантия качества</span></div>
+  <div><b>0 ₸</b><span>замер на дому</span></div>
+  <div><b>Kaspi</b><span>доступна рассрочка</span></div>
+</section>
+
+<section class="band" id="katalog">
+  <h2>Каталог</h2>
+  <div class="bar">
+    <div class="tabs scroll" id="tabs" role="group" aria-label="Раздел"></div>
+    <label class="room">Комната <select id="room"><option value="">любая</option></select></label>
+  </div>
+  <div id="list"></div>
+</section>
+
+<section class="calc" id="raschet">
+  <div class="wrap">
+    <h2>Соберите свой потолок</h2>
+    <p class="lead">Меняйте размеры и свет: рисунок и цена обновляются сразу. Телефон для этого не нужен.</p>
+    <div class="cgrid">
+      <div class="stage"><svg id="svg" viewBox="0 0 800 560" role="img" aria-label="Схема комнаты с выбранным потолком"></svg>
+        <div class="sum"><span>Примерно</span><output id="total"></output></div></div>
+      <form id="form" autocomplete="off">
+        <div class="two">
+          <label>Ширина <output id="wo"></output><input type="range" id="w" min="1.5" max="8" step="0.1" value="4"></label>
+          <label>Длина <output id="lo"></output><input type="range" id="l" min="1.5" max="10" step="0.1" value="5"></label>
+        </div>
+        <fieldset><legend>Полотно</legend><div class="chips" id="fin"></div></fieldset>
+        <fieldset id="colors" hidden><legend>Цвет</legend><div class="chips" id="cols"></div></fieldset>
+        <div class="line"><span>Споты</span><div class="step"><button type="button" data-s="-1" aria-label="Меньше спотов">−</button><output id="so"></output><button type="button" data-s="1" aria-label="Больше спотов">+</button></div></div>
+        <label>Световые линии <output id="mo"></output><input type="range" id="m" min="0" max="20" step="1" value="4"></label>
+        <label class="line sw"><span>Парящая подсветка по периметру</span><input type="checkbox" id="fl"></label>
+        <label class="line sw"><span>Чёрная лента по краю</span><input type="checkbox" id="tp"></label>
+        <ul id="parts"></ul>
+        <button class="btn red wide" type="submit" id="addCalc">Добавить расчёт в проект</button>
+        <p class="small">Это ориентир. Точную цену назовёт замерщик: она зависит от углов, карнизов и вывода проводов.</p>
+      </form>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="zamer">
+  <h2>От заявки до готового потолка</h2>
+  <ol class="steps">
+    <li><b>Вы присылаете проект</b><span>Отметьте в каталоге то, что понравилось, и отправьте одним сообщением в WhatsApp.</span></li>
+    <li><b>Приезжает замерщик</b><span>Меряет комнату, показывает материалы, рисует дизайн. Это бесплатно и ни к чему не обязывает.</span></li>
+    <li><b>Вы получаете точную цену</b><span>С учётом света, углов и карнизов. Можно оформить рассрочку Kaspi.</span></li>
+    <li><b>Бригада ставит потолок</b><span>Монтируем без грязи и пыли, на качество даём гарантию 10 лет.</span></li>
+  </ol>
+</section>
+
+<section class="band faq" id="voprosy"><h2>Частые вопросы</h2><div id="faq"></div></section>
+
+<section class="contact" id="kontakty">
+  <div class="wrap">
+    <div><h2>Позовите замерщика</h2><p>Напишите, какая комната и когда удобно. Работаем в Таразе, Алматы и Шымкенте.</p>
+      <a class="btn white" data-wa="Здравствуйте! Хочу записаться на бесплатный замер.">Записаться в WhatsApp</a></div>
+    <dl id="contacts"></dl>
+  </div>
+</section>
+</main>
+<footer>NS, натяжные потолки. Цены в каталоге ориентировочные и не являются публичной офертой. Картинки с пометкой «визуализация» показывают идею, а не готовый объект.</footer>
+
+<button class="basket" id="basket" hidden><span>Мой проект</span><b id="count"></b></button>
+<dialog id="item" aria-label="Описание потолка"></dialog>
+<dialog id="proj" aria-label="Мой проект"></dialog>
+<script src="app.js"></script>
+</body>
+</html>
