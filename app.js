@@ -7,7 +7,7 @@ const COLORS = [['Терракота', '#b4532f'], ['Графит', '#4a4d52'], 
 const FIN = { mat: 'Матовый', satin: 'Сатин', gloss: 'Глянец', color: 'Цветной', fabric: 'Ткань' };
 let D, group = '', room = '';
 let P = { items: [], calc: null, name: '', when: '', stage: '' };
-let C = { fin: 'mat', color: 0, spots: 6 };
+let C = { W: 4, L: 5, fin: 'mat', color: 0, spots: 6, black: false, pat: 'along', view: 'room', day: false };
 try { P = { ...P, ...JSON.parse(localStorage.getItem(KEY)) }; } catch (e) {}
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(P)); } catch (e) {} };
 const waLink = t => `https://wa.me/${D.company.phone}?text=${encodeURIComponent(t)}`;
@@ -84,8 +84,22 @@ $('#proj').addEventListener('submit', e => e.preventDefault());
 $('#proj').addEventListener('input', e => { if (e.target.id === 'pname') { P.name = e.target.value.trim(); save(); msg(); } });
 
 /* ---------- расчёт ---------- */
+const LIM = { w: [1, 10], l: [1, 15], a: [1, 150] };
+const read = id => { const v = parseFloat($('#' + id).value.replace(',', '.')); return v >= LIM[id][0] && v <= LIM[id][1] ? v : null; };
+const clamp = (v, [a, b]) => Math.max(a, Math.min(b, v));
+/* меняем один размер, остальные подстраиваются; поле, в котором печатают, не трогаем */
+function setSize(id, v) {
+  if (id === 'a') { const k = Math.sqrt(v / (C.W * C.L)); C.W = clamp(C.W * k, LIM.w); C.L = clamp(v / C.W, LIM.l); C.W = clamp(v / C.L, LIM.w); }
+  else C[id === 'w' ? 'W' : 'L'] = v;
+  showSize(id);
+}
+function showSize(skip) {
+  const v = { w: C.W, l: C.L, a: C.W * C.L };
+  for (const k in v) if (k !== skip) $('#' + k).value = String(+v[k].toFixed(k === 'a' ? 1 : 2)).replace('.', ',');
+  $('#wr').value = C.W; $('#lr').value = C.L;
+}
 function calc() {
-  const W = +$('#w').value, L = +$('#l').value, m = +$('#m').value, S = W * L, per = 2 * (W + L), i = byId(C.fin), k = D.calc;
+  const W = C.W, L = C.L, m = +$('#m').value, S = W * L, per = 2 * (W + L), i = byId(C.fin), k = D.calc;
   const inst = !k.noInstall.includes(C.fin), fl = $('#fl').checked, tp = $('#tp').checked;
   const R = [[`Полотно ${FIN[C.fin].toLowerCase()}, ${num(S)} м²`, S * i.price], ['Монтаж', inst ? S * k.install : null]];
   if (C.spots) R.push([`Споты, ${C.spots} шт`, C.spots * byId('spots').price]);
@@ -94,67 +108,67 @@ function calc() {
   if (tp) R.push([`Чёрная лента, ${num(per)} м`, per * k.tape]);
   return { W, L, m, fl, tp, R, inst, total: Math.round(R.reduce((a, r) => a + (r[1] || 0), 0) / 100) * 100 };
 }
+/* где стоят споты: ровная сетка, последний ряд по центру */
+function spotGrid(n, W, L) {
+  if (!n) return [];
+  const best = Math.sqrt(n * W / L), bad = c => Math.abs(Math.log(c / best)) + (n % c ? .6 : 0);   // лучше полные ряды
+  let cols = 1; for (let c = 2; c <= n; c++) if (bad(c) < bad(cols)) cols = c;
+  const rows = Math.ceil(n / cols), out = [];
+  for (let i = 0; i < n; i++) { const r = Math.floor(i / cols), k = r === rows - 1 ? n - r * cols : cols; out.push([((i - r * cols + .5) / k - .5) * W, ((r + .5) / rows - .5) * L]); }
+  return out;
+}
+/* рисунок линий: общая длина всегда равна выбранной */
+function lineSegs(m, W, L) {
+  if (!m) return [];
+  if (C.pat === 'frame') {
+    const out = [], full = 2 * (W + L) * .74; let rest = m, k = 1;
+    while (rest > .3 && k > .15) { const p = Math.min(rest, full * k), q = p / (2 * (W + L)), x = W * q / 2, z = L * q / 2; out.push([-x, -z, x, -z], [x, -z, x, z], [x, z, -x, z], [-x, z, -x, -z]); rest -= p; k = p / full - .3; }
+    return out;
+  }
+  if (C.pat === 'zig') {
+    for (let n = 3; n < 40; n++) { const len = m / n, S = Math.min(L * .84, m * .8), dz = S / n, dx = Math.sqrt(len * len - dz * dz); if (dx <= W * .72) return Array.from({ length: n }, (_, i) => { const s = i % 2 ? 1 : -1; return [s * dx / 2, S / 2 - i * dz, -s * dx / 2, S / 2 - (i + 1) * dz]; }); }
+  }
+  const n = Math.ceil(m / (L * .8)), len = m / n;
+  return Array.from({ length: n }, (_, i) => { const x = ((i + 1) / (n + 1) - .5) * W; return [x, -len / 2, x, len / 2]; });
+}
+function plan(c, spots, segs, big) {
+  const k = big ? 210 / Math.max(c.W, c.L) : (46 + 5 * Math.max(c.W, c.L)) / Math.max(c.W, c.L), w = c.W * k, h = c.L * k, f = n => n.toFixed(1);
+  return `<svg width="${f(w + 46)}" height="${f(h + 24)}"><rect x="2" y="2" width="${f(w)}" height="${f(h)}" rx="2" fill="rgba(255,255,255,.14)" stroke="#fff" stroke-width="1.5"/><g transform="translate(${f(2 + w / 2)} ${f(2 + h / 2)})" stroke="#f3d3a4" stroke-width="2">${segs.map(s => `<path d="M${f(s[0] * k)} ${f(s[1] * k)}L${f(s[2] * k)} ${f(s[3] * k)}"/>`).join('')}${spots.map(s => `<circle cx="${f(s[0] * k)}" cy="${f(s[1] * k)}" r="1.6" fill="#fff" stroke="none"/>`).join('')}</g><text x="${f(2 + w / 2)}" y="${f(h + 18)}" text-anchor="middle">${num(c.W)}</text><text x="${f(w + 8)}" y="${f(h / 2 + 6)}">${num(c.L)}</text></svg>`;
+}
+let room3d = null, noGL = false;
 function drawCalc() {
-  const c = calc();
-  $('#wo').textContent = num(c.W) + ' м'; $('#lo').textContent = num(c.L) + ' м'; $('#mo').textContent = c.m ? c.m + ' м' : 'нет'; $('#so').textContent = C.spots;
+  const c = calc(), press = (s, f) => $$(s).forEach(b => b.setAttribute('aria-pressed', f(b.dataset)));
+  $('#mo').textContent = c.m ? c.m + ' м' : 'нет'; $('#so').textContent = C.spots;
   $('#total').textContent = money(c.total);
   $('#parts').innerHTML = c.R.map(r => `<li>${r[0]}<b>${r[1] === null ? 'после замера' : money(r[1])}</b></li>`).join('');
   $('#fin').innerHTML = Object.entries(FIN).map(([k, v]) => `<button type="button" data-fin="${k}" aria-pressed="${k === C.fin}">${v}</button>`).join('');
-  $('#colors').hidden = C.fin !== 'color';
+  $('#colors').hidden = C.fin !== 'color'; $('#spotc').hidden = !C.spots; $('#pat').hidden = !c.m;
   $('#cols').innerHTML = COLORS.map((x, n) => `<button type="button" data-col="${n}" aria-label="${x[0]}" aria-pressed="${n === C.color}" style="background:${x[1]}"></button>`).join('');
-  scene(c);
+  press('[data-view]', d => d.view === C.view); press('[data-day]', d => !!d.day === C.day); press('[data-black]', d => !!d.black === C.black); press('[data-pat]', d => d.pat === C.pat);
+  const spots = spotGrid(C.spots, c.W, c.L), segs = lineSegs(c.m, c.W, c.L), top = C.view === 'top';
+  $('#plan').hidden = top && !noGL; $('#plan').innerHTML = plan(c, spots, segs, noGL);
+  $('#dw').hidden = $('#dl').hidden = !top || noGL; $('#dw').textContent = num(c.W) + ' м'; $('#dl').textContent = num(c.L) + ' м';
+  if (room3d) room3d.draw({ ...c, spots, segs, fin: C.fin, view: C.view, day: C.day, black: C.black,
+    color: { mat: '#f4f2ee', satin: '#f1eeea', gloss: '#f2f3f4', color: COLORS[C.color][1], fabric: '#f0e9dc' }[C.fin],
+    labels: (a, b) => { $('#dw').style.cssText = `left:${a[0]}px;top:${a[1]}px`; $('#dl').style.cssText = `left:${b[0]}px;top:${b[1]}px`; } });
 }
-/* комната в перспективе: u поперёк (-.5…​.5), t вглубь (0…1) */
-function scene(c) {
-  const k = Math.min(3.4, Math.max(.7, 1.15 * c.L / c.W)), s = t => 1 / (1 + t * k), f = n => n.toFixed(1);
-  const X = (u, t) => 400 + u * 860 * s(t), Y = t => 430 - 460 * s(t), F = t => 430 + 250 * s(t);
-  const poly = (a, x) => `<polygon points="${a.map(p => p.map(f).join()).join(' ')}" ${x}/>`;
-  const lit = Math.min(1, .5 + C.spots * .035 + c.m * .05 + (c.fl ? .25 : 0));
-  const mix = (a, b, q) => '#' + [1, 3, 5].map(n => Math.round(parseInt(a.substr(n, 2), 16) * (1 - q) + parseInt(b.substr(n, 2), 16) * q).toString(16).padStart(2, '0')).join('');
-  const base = { mat: '#f0eeea', satin: '#ece9e4', gloss: '#e3e6e9', color: COLORS[C.color][1], fabric: '#ebe5da' }[C.fin];
-  const ceil = mix('#17181a', base, .42 + lit * .55), wall = mix('#22201f', '#cfc6ba', lit), side = mix('#1a1918', '#b3a99c', lit), floor = mix('#1c1512', '#8f6a4b', lit);
-  const l = X(-.5, 1), r = X(.5, 1), y = Y(1), b = F(1), w = r - l, h = b - y;
-  let o = `<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#fff" stop-opacity="${C.fin === 'satin' ? .4 : .1}"/></linearGradient><clipPath id="cc">${poly([[X(-.5, 0), Y(0)], [X(.5, 0), Y(0)], [r, y], [l, y]], '')}</clipPath></defs>`;
-  o += poly([[X(-.5, 0), F(0)], [X(.5, 0), F(0)], [r, b], [l, b]], `fill="${floor}"`);
-  o += poly([[X(-.5, 0), Y(0)], [l, y], [l, b], [X(-.5, 0), F(0)]], `fill="${side}"`) + poly([[X(.5, 0), Y(0)], [r, y], [r, b], [X(.5, 0), F(0)]], `fill="${side}"`);
-  o += `<rect x="${f(l)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" fill="${wall}"/>`;
-  // окно, шторы, диван
-  o += `<rect x="${f(l + w * .3)}" y="${f(y + h * .16)}" width="${f(w * .4)}" height="${f(h * .52)}" fill="#2b3a4d"/><path d="M${f(l + w * .5)} ${f(y + h * .16)}v${f(h * .52)}" stroke="${wall}" stroke-width="3"/>`;
-  o += [.2, .7].map(q => `<rect x="${f(l + w * q)}" y="${f(y + h * .1)}" width="${f(w * .1)}" height="${f(h * .86)}" fill="${mix('#2a2725', '#e9e2d8', lit)}"/>`).join('');
-  o += `<g fill="${mix('#191b1e', '#6d747c', lit)}"><rect x="${f(l + w * .24)}" y="${f(y + h * .7)}" width="${f(w * .52)}" height="${f(h * .24)}" rx="5"/><rect x="${f(l + w * .2)}" y="${f(y + h * .82)}" width="${f(w * .6)}" height="${f(h * .24)}" rx="6"/></g>`;
-  // потолок
-  const C4 = [[X(-.5, 0), Y(0)], [X(.5, 0), Y(0)], [r, y], [l, y]];
-  o += poly(C4, `fill="${ceil}"`) + '<g clip-path="url(#cc)">';
-  if (C.fin === 'satin' || C.fin === 'mat') o += poly(C4, 'fill="url(#g)"');
-  if (C.fin === 'gloss') { const q = h * .5; o += `<g opacity=".5"><rect x="${f(l + w * .3)}" y="${f(y - q)}" width="${f(w * .4)}" height="${f(q * .9)}" fill="#2b3a4d"/><rect x="${f(l + w * .2)}" y="${f(y - q * 1.2)}" width="${f(w * .1)}" height="${f(q * 1.15)}" fill="#fff"/><rect x="${f(l + w * .7)}" y="${f(y - q * 1.2)}" width="${f(w * .1)}" height="${f(q * 1.15)}" fill="#fff"/></g>` + poly([[X(-.42, 0), Y(0)], [X(-.24, 0), Y(0)], [X(-.24, 1), y], [X(-.42, 1), y]], 'fill="#fff" opacity=".3"'); }
-  if (C.fin === 'fabric') for (let n = 1; n < 26; n++) { const u = n / 26 - .5; o += `<path d="M${f(X(u, 0))} ${f(Y(0))}L${f(X(u, 1))} ${f(y)}" stroke="#a89a84" stroke-width="1" opacity=".3"/>`; }
-  // линии: вдоль комнаты, общая длина как в расчёте
-  if (c.m) {
-    const max = c.L * .78, n = Math.ceil(c.m / max), len = c.m / n / c.L, t0 = .12 + (.8 - len) / 2;
-    for (let q = 0; q < n; q++) {
-      const u = (q + 1) / (n + 1) - .5, d = .055 / c.W, p = e => [[X(u - e, t0), Y(t0)], [X(u + e, t0), Y(t0)], [X(u + e, t0 + len), Y(t0 + len)], [X(u - e, t0 + len), Y(t0 + len)]];
-      o += poly(p(d * 3.2), 'fill="#fff" opacity=".28"') + poly(p(d), 'fill="#fff"');
-    }
-  }
-  if (C.spots) {
-    const cols = Math.max(1, Math.min(C.spots, Math.round(Math.sqrt(C.spots * c.W / c.L)) || 1, 6)), rows = Math.ceil(C.spots / cols);
-    for (let n = 0; n < C.spots; n++) {
-      const q = Math.floor(n / cols), inRow = q === rows - 1 ? C.spots - q * cols : cols, u = (n % cols + .5) / inRow - .5, t = .14 + .74 * (rows === 1 ? .5 : q / (rows - 1)), z = s(t) * 4 / c.W;
-      const e = (R, a) => `<ellipse cx="${f(X(u * .86, t))}" cy="${f(Y(t))}" rx="${f(R * z)}" ry="${f(R * z * .42)}" ${a}/>`;
-      o += e(46, 'fill="#fff3da" opacity=".35"') + e(21, 'fill="#c9c6c0"') + e(16, 'fill="#fffaf0"');
-    }
-  }
-  o += '</g>';
-  const edge = `M${f(X(-.5, 0))} ${f(Y(0))}L${f(l)} ${f(y)}L${f(r)} ${f(y)}L${f(X(.5, 0))} ${f(Y(0))}`;
-  if (c.fl) o += [[34, .12], [20, .2], [10, .45]].map(([a, q]) => `<path d="${edge}" fill="none" stroke="#ffdc9c" stroke-width="${a}" opacity="${q}"/>`).join('') + `<path d="${edge}" fill="none" stroke="#fff6df" stroke-width="4"/>`;
-  if (c.tp) o += `<path d="${edge}" fill="none" stroke="#0d0d0e" stroke-width="${c.fl ? 2.5 : 5}"/>`;
-  $('#svg').innerHTML = o;
-}
-$('#form').addEventListener('input', drawCalc);
+/* 3D загружается, только когда человек долистал до расчёта */
+const near = new IntersectionObserver(e => {
+  if (!e.some(x => x.isIntersecting) || !D) return; near.disconnect();
+  import('./room3d.js?v=3').then(m => { room3d = m.createRoom($('#view3d')); }).catch(() => { noGL = true; $('#view3d').classList.add('flat'); }).then(() => { $('.load').remove(); drawCalc(); });
+}, { rootMargin: '700px' });
+$('#form').addEventListener('input', e => {
+  const id = e.target.id;
+  if (LIM[id]) { const v = read(id); e.target.classList.toggle('bad', v === null); if (v === null) return; setSize(id, v); }
+  if (id === 'wr') (setSize('w', +e.target.value), showSize()); if (id === 'lr') (setSize('l', +e.target.value), showSize());
+  drawCalc();
+});
+$('#form').addEventListener('focusout', e => { if (LIM[e.target.id]) { e.target.classList.remove('bad'); showSize(); } });
+$('#form').addEventListener('focusin', e => { if (LIM[e.target.id]) e.target.select(); });
 $('#form').addEventListener('submit', e => {
   e.preventDefault(); const c = calc(), t = [FIN[C.fin].toLowerCase() + (C.fin === 'color' ? ` (${COLORS[C.color][0].toLowerCase()})` : '')];
-  if (C.spots) t.push(`споты ${C.spots} шт`); if (c.m) t.push(`линии ${c.m} м`); if (c.fl) t.push('парящий профиль'); if (c.tp) t.push('чёрная лента'); if (!c.inst) t.push('без монтажа');
-  P.calc = { size: `${num(c.W)} × ${num(c.L)} м`, text: t.join(', '), total: c.total };
+  if (C.spots) t.push(`споты ${C.black ? 'чёрные' : 'белые'} ${C.spots} шт`); if (c.m) t.push(`линии ${c.m} м (${{ along: 'полосы', frame: 'рамка', zig: 'зигзаг' }[C.pat]})`); if (c.fl) t.push('парящий профиль'); if (c.tp) t.push('чёрная лента'); if (!c.inst) t.push('без монтажа');
+  P.calc = { size: `${num(c.W)} × ${num(c.L)} м (${num(c.W * c.L)} м²)`, text: t.join(', '), total: c.total };
   save(); badge(); drawProj(); open($('#proj'));
 });
 
@@ -168,7 +182,11 @@ document.addEventListener('click', e => {
   else if (d.add) toggle(d.add);
   else if (d.fin) { C.fin = d.fin; drawCalc(); }
   else if (d.col) { C.color = +d.col; drawCalc(); }
-  else if (d.s) { C.spots = Math.max(0, Math.min(30, C.spots + +d.s)); drawCalc(); }
+  else if (d.view) { C.view = d.view; drawCalc(); }
+  else if (d.day !== undefined) { C.day = !!d.day; drawCalc(); }
+  else if (d.black !== undefined) { C.black = !!d.black; drawCalc(); }
+  else if (d.pat) { C.pat = d.pat; drawCalc(); }
+  else if (d.s) { C.spots = Math.max(0, Math.min(40, C.spots + +d.s)); drawCalc(); }
   else if (d.k) { P[d.k] = P[d.k] === d.v ? '' : d.v; save(); drawProj(); }
   else if (d.del) { if (d.del === 'calc') { P.calc = null; save(); badge(); } else toggle(d.del); drawProj(); }
   else if (b.id === 'basket') { drawProj(); open($('#proj')); }
@@ -185,5 +203,5 @@ fetch('data.json').then(r => r.json()).then(j => {
   $$('[data-wa]').forEach(a => { a.href = waLink(a.dataset.wa); a.target = '_blank'; a.rel = 'noopener'; });
   $('#faq').innerHTML = D.faq.map(([q, a]) => `<details><summary>${esc(q)}</summary><p>${esc(a)}</p></details>`).join('');
   $('#contacts').innerHTML = `<div><dt>Телефон и WhatsApp</dt><dd><a href="tel:+${c.phone}">${esc(c.phoneText)}</a></dd></div><div><dt>Цех и образцы</dt><dd><a href="${c.map}" target="_blank" rel="noopener">${esc(c.address)}</a></dd></div><div><dt>Instagram</dt><dd><a href="https://www.instagram.com/${c.instagram}/" target="_blank" rel="noopener">@${esc(c.instagram)}</a></dd></div>`;
-  drawList(); drawCalc(); badge();
+  drawList(); drawCalc(); badge(); near.observe($('.stage'));
 }).catch(() => { $('#list').innerHTML = '<p class="empty">Каталог не загрузился. Обновите страницу.</p>'; });
