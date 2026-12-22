@@ -46,13 +46,18 @@ const wins = [];
 const drop = () => { const d = wins.pop(); if (d) d.close(); };
 function open(d, url) { if (d.open) return; d.showModal(); d.scrollTop = 0; wins.push(d); try { history.pushState({ win: wins.length }, '', url || location.href); } catch (e) {} }
 function close(d) {
-  if (wins[wins.length - 1] !== d) return;
-  try { if (history.state && history.state.win) { history.back(); setTimeout(() => { if (wins[wins.length - 1] === d) drop(); }, 400); return; } } catch (e) {}
-  drop();
+  if (wins.includes(d)) back(wins.indexOf(d));
 }
-addEventListener('popstate', drop);
+/* вернуться так, чтобы открытыми остались первые n окон (шаги расчёта тоже лежат в этом списке) */
+let cutT = 0;
+function back(n) {
+  const cut = () => { while (wins.length > n) drop(); };
+  try { if (history.state && history.state.win) { history.go(n - wins.length); clearTimeout(cutT); cutT = setTimeout(cut, 400); return; } } catch (e) {}
+  cut();
+}
+addEventListener('popstate', () => { clearTimeout(cutT); const n = (history.state && history.state.win) || 0; while (wins.length > n) drop(); });
 $$('dialog').forEach(d => {
-  d.addEventListener('cancel', e => { e.preventDefault(); close(d); });
+  d.addEventListener('cancel', e => { e.preventDefault(); if (wins.length) back(wins.length - 1); });
   d.addEventListener('click', e => { if ((e.target === d && d.id !== 'calc') || e.target.closest('.x')) close(d); });
 });
 const X = '<button class="x" type="button" aria-label="Закрыть">×</button>';
@@ -95,7 +100,7 @@ $('#proj').addEventListener('input', e => { if (e.target.id === 'pname') { P.nam
 
 /* ---------- расчёт ---------- */
 const LIM = { w: [1, 10], l: [1, 15], a: [1, 150] };
-const read = id => { const v = parseFloat($('#' + id).value.replace(',', '.')); return v >= LIM[id][0] && v <= LIM[id][1] ? v : null; };
+const read = (id, k = id) => { const v = parseFloat($('#' + id).value.replace(',', '.')); return v >= LIM[k][0] && v <= LIM[k][1] ? v : null; };
 const clamp = (v, [a, b]) => Math.max(a, Math.min(b, v));
 /* меняем один размер, остальные подстраиваются; поле, в котором печатают, не трогаем */
 function setSize(id, v) {
@@ -129,7 +134,6 @@ const lineMax = () => { const { W, L } = C; return Math.max(1, Math.floor(Math.m
 const lineN = () => { const { W, L } = C, a = Math.min(W, L), d = clamp(a / 4, [.4, 1]); return Math.min(lineMax(), C.m !== null ? C.m : a < 1.6 ? 0 : Math.round(2 * (W + L - 4 * d))); };
 function pickType(t) {
   C.type = t; if (!C.sized) { [, C.W, C.L] = TYPES[t]; showSize(); }
-  if (!$('#ask').hidden) { $('#ask').hidden = true; $('#work').hidden = false; C.tab = 'size'; }
   drawCalc();
 }
 function showSize(skip) {
@@ -243,6 +247,77 @@ function plan(c, spots, segs, big, tr, lamps) {
   const k = big ? 210 / Math.max(c.W, c.L) : (46 + 5 * Math.max(c.W, c.L)) / Math.max(c.W, c.L), w = c.W * k, h = c.L * k, f = n => n.toFixed(1);
   return `<svg width="${f(w + 46)}" height="${f(h + 24)}"><rect x="2" y="2" width="${f(w)}" height="${f(h)}" rx="2" fill="rgba(255,255,255,.14)" stroke="#fff" stroke-width="1.5"/><g transform="translate(${f(2 + w / 2)} ${f(2 + h / 2)})" stroke="#f3d3a4" stroke-width="2">${segs.map(s => `<path d="M${f(s[0] * k)} ${f(s[1] * k)}L${f(s[2] * k)} ${f(s[3] * k)}"/>`).join('')}${tr.map(s => `<path stroke="#a3978e" stroke-dasharray="4 2" d="M${f(s[0] * k)} ${f(s[1] * k)}L${f(s[2] * k)} ${f(s[3] * k)}"/>`).join('')}${spots.map(s => `<circle cx="${f(s[0] * k)}" cy="${f(s[1] * k)}" r="1.6" fill="#fff" stroke="none"/>`).join('')}${lamps.map(s => `<circle cx="${f(s[0] * k)}" cy="${f(s[1] * k)}" r="4" fill="none"/>`).join('')}</g><text x="${f(2 + w / 2)}" y="${f(h + 18)}" text-anchor="middle">${num(c.W)}</text><text x="${f(w + 8)}" y="${f(h / 2 + 6)}">${num(c.L)}</text></svg>`;
 }
+/* ---------- вопросы по одному, в конце готовый потолок ---------- */
+const SIZES = { living: [[3, 4], [4, 5], [5, 7]], bed: [[3, 3], [3.6, 4], [4, 5]], kitchen: [[2.5, 3], [3, 3.8], [4, 5]], kids: [[2.5, 3], [3, 4], [4, 4.5]], bath: [[1.5, 1.8], [2, 2.4], [2.5, 3.5]], hall: [[1.4, 3], [1.8, 4.5], [2, 7]], office: [[4, 4], [5, 6], [6, 8]], other: [[3, 3], [4, 4], [5, 7]] };
+const FLOW = ['type', 'size', 'fin', 'light', 'edge'];
+const ASK = {
+  type: ['Какая это комната?'], size: ['Какого она размера?', 'Выберите похожую. Точно померит замерщик.'], own: ['Ширина и длина комнаты', 'Можно примерно.'],
+  fin: ['Какой потолок нравится?', 'Цена за м² полотна, без монтажа.'], color: ['Какой цвет?', 'Оттенков больше, образцы привезёт замерщик.'],
+  light: ['Какой нужен свет?', 'Сколько светильников нужно, посчитаем сами.'], edge: ['Сделать подсветку по краям?', 'Потолок будто парит над стенами.'],
+};
+let step = 'type', from = 0, kind = '', shown = 0;                                   // from: сколько окон оставить, когда меняют один ответ из результата
+const photo = (a, img, name, text) => `<button type="button" data-a="${a}"><img src="img/t/${img}.jpg" alt="" draggable="false"><b>${name}</b><span>${text}</span></button>`;
+const unsure = '<button type="button" class="unsure" data-a="">Не знаю, подберите сами</button>';
+const outline = ([w, l]) => { const k = 6.4, a = w * k, b = l * k; return `<svg viewBox="0 0 64 64" aria-hidden="true"><rect x="${32 - a / 2}" y="${32 - b / 2}" width="${a}" height="${b}" rx="1.5"/></svg>`; };
+const per = id => { const i = byId(id); return i.price ? cost(i) : 'цена после замера'; };
+const CARDS = {
+  type: () => Object.entries(TYPES).map(([k, v]) => `<button type="button" data-a="${k}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[k]}"/></svg>${v[0]}</button>`).join(''),
+  size: () => SIZES[C.type || 'other'].map((s, i) => `<button type="button" data-a="${i}">${outline(s.map(v => v * Math.min(1, 9.5 / SIZES[C.type || 'other'][2][1])))}<b>${['Небольшая', 'Средняя', 'Большая'][i]}</b><span>${num(s[0])} × ${num(s[1])} м, ${num(s[0] * s[1])} м²</span></button>`).join('') + `<button type="button" data-a="own"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M12 44 44 12l8 8-32 32H12zM38 18l8 8"/></svg><b>Свой размер</b><span>Знаю ширину и длину</span></button>`,
+  own: () => [['w', 'Ширина'], ['l', 'Длина']].map(([k, n]) => `<div><label for="q${k}">${n}, м</label><div class="num"><button type="button" data-o="${k}" data-by="-.1" aria-label="${n} меньше">−</button><input type="text" inputmode="decimal" id="q${k}" maxlength="5" value="${num(C[k.toUpperCase()])}"><button type="button" data-o="${k}" data-by=".1" aria-label="${n} больше">+</button></div></div>`).join('') + '<p id="qs"></p><button type="button" class="btn red" data-a="ok">Дальше</button>',
+  fin: () => photo('mat', 'mat', 'Матовый', 'Ровный, без блеска').replace('</span>', `<i>${per('mat')}</i></span>`) + [['satin', 'Сатин', 'Мягкий блеск'], ['gloss', 'Глянец', 'Отражает комнату'], ['color', 'Цветной', 'Под ваш интерьер'], ['fabric', 'Ткань', 'Фактура ткани']].map(([k, n, s]) => photo(k, k, n, `${s}<i>${per(k)}</i>`)).join('') + unsure,
+  color: () => COLORS.map((x, n) => `<button type="button" data-a="${n}"><em style="background:${x[1]}"></em>${x[0]}</button>`).join(''),
+  light: () => photo('spots', 'spots', 'Споты', 'Ровный свет по всей комнате') + photo('lines', 'lines', 'Световые линии', 'Современно и ярко') + photo('track', 'track', 'Магнитный трек', 'Светильники можно двигать') + photo('lamp', 'lamp', 'Люстра и споты', lampOk() ? 'Люстра в центре, споты вокруг' : 'В узкой комнате не поместится') + unsure,
+  edge: () => photo('1', 'float', 'Да, парящий потолок', per('float')) + photo('0', 'mat', 'Нет, обычный край', 'Без доплаты'),
+};
+/* что было выбрано раньше: подсвечиваем, когда человек вернулся на шаг назад */
+const chosen = () => ({ type: C.type, size: C.sized ? String(SIZES[C.type || 'other'].findIndex(s => s[0] === C.W && s[1] === C.L)).replace('-1', 'own') : '', fin: C.asked ? C.fin : '', color: C.dyed && C.fin === 'color' ? String(C.color) : '', light: kind, edge: C.edge })[step];
+function show(s) {
+  step = s; shown = Date.now(); const q = ASK[s], n = FLOW.indexOf({ own: 'size', color: 'fin' }[s] || s);
+  $('#ask').hidden = !q; $('#work').hidden = !!q; $('#work').classList.toggle('res', s === 'result');
+  $('#calcBack').textContent = s === 'type' && !from ? '‹ На сайт' : '‹ Назад'; $('#calcEnd').hidden = s === 'type' && !from;
+  $('#calcName').textContent = s === 'result' ? 'Ваш потолок' : s === 'all' ? 'Все настройки' : 'Расчёт потолка';
+  if (!q) return drawCalc();
+  $('#askn').textContent = from ? 'Меняем ответ' : `Вопрос ${n + 1} из ${FLOW.length}`; $('#askbar').hidden = !!from; $('#askbar').style.setProperty('--p', (n + 1) / FLOW.length);
+  $('#askh').textContent = q[0]; $('#askp').textContent = q[1] || '';
+  $('#asks').className = s; $('#asks').innerHTML = CARDS[s](); $('#eg').hidden = !['fin', 'light', 'edge'].includes(s);
+  const v = chosen(); $$('#asks [data-a]').forEach(b => { if (v && b.dataset.a === v) b.setAttribute('aria-pressed', 'true'); });
+  if (s === 'light') $('#asks [data-a=lamp]').disabled = !lampOk();
+  if (s === 'own') ownSize();
+  $('#ask').scrollTop = 0; $('#askh').focus({ preventScroll: true });
+}
+/* каждый шаг это запись в истории: кнопка «Назад» на телефоне возвращает к прошлому вопросу */
+function go(s) { const was = step, f = from; wins.push({ close: () => { from = f; show(was); } }); try { history.pushState({ win: wins.length }, '', location.href); } catch (e) {} show(s); }
+function edit(s) { const n = wins.length; go(s); from = n; show(s); }
+/* свет подбирается под площадь: человек выбирает только вид */
+function setLight(k) {
+  kind = k || 'spots'; C.m = 0; C.t = 0; C.ch = ''; C.own = false; C.tpat = 'line';
+  if (k === 'lines') { const thin = Math.min(C.W, C.L) < 1.6; C.pat = thin ? 'along' : 'frame'; C.m = thin ? Math.min(lineMax(), Math.round(C.L * .8)) : null; }
+  if (k === 'track') C.t = Math.min(Math.max(2, Math.round(C.L * .6)), trackMax(0, C.W, C.L, C.pat, 'line', false));
+  if (k === 'lamp') { C.ch = 'horn'; C.chn = 1; }
+}
+function ownSize() {
+  const v = ['w', 'l'].map(k => { const x = read('q' + k, k); $('#q' + k).classList.toggle('bad', x === null); return x; }), ok = v[0] && v[1];
+  $('#qs').textContent = ok ? `Площадь ${num(v[0] * v[1])} м²` : 'Ширина от 1 до 10 м, длина от 1 до 15 м'; $('#asks [data-a=ok]').disabled = !ok; return ok ? v : null;
+}
+function answer(a) {
+  if (Date.now() - shown < 300) return;                                 // двойное нажатие не должно перескочить вопрос
+  const s = step; let next = FLOW[FLOW.indexOf(s) + 1] || 'result';
+  if (s === 'type') { C.type = a; if (!from) { C.sized = false; [, C.W, C.L] = TYPES[a]; } }
+  if (s === 'size') { if (a === 'own') return go('own'); [C.W, C.L] = SIZES[C.type || 'other'][a]; C.sized = true; }
+  if (s === 'own') { const v = ownSize(); if (!v) return; [C.W, C.L] = v; C.sized = true; next = 'fin'; }
+  if (s === 'fin') { C.fin = a || 'mat'; C.asked = true; if (a === 'color') return go('color'); }
+  if (s === 'color') { C.color = +a; C.dyed = true; next = 'light'; }
+  if (s === 'light') setLight(a);
+  if (s === 'edge') { C.edge = a; $('#fl').checked = a === '1'; }
+  if (s === 'size' || s === 'own') { showSize(); if (kind && !C.own) setLight(kind === 'lamp' && !lampOk() ? 'spots' : kind); }
+  if (from) back(from); else go(next);
+}
+/* готовый результат: ответы плитками, каждую можно поменять */
+function result(c) {
+  const i = [c.m && `линии ${c.m} м`, c.t && `трек ${c.t} м`, c.k && (c.k > 1 ? `люстры ${c.k} шт` : 'люстра'), c.n && `споты ${c.n} шт`].filter(Boolean).join(', ') || 'без света';
+  const T = [['type', 'Комната', TYPES[C.type || 'other'][0]], ['size', 'Размер', `${num(c.W)} × ${num(c.L)} м`], ['fin', 'Потолок', FIN[C.fin]], ['edge', 'Края', c.fl ? 'Парящие' : 'Обычные'], ['light', 'Свет', i[0].toUpperCase() + i.slice(1)]];
+  html('#tiles', T.map(([k, n, v]) => `<button type="button" data-edit="${k}"><span>${n}</span><b>${v}</b></button>`).join(''));
+}
 let room3d = null, noGL = false, wait = 0;
 const html = (s, h) => { const e = $(s); if (e._h !== h) e.innerHTML = e._h = h; };       // не трогаем страницу, если ничего не поменялось
 const later = () => { if (!wait) wait = requestAnimationFrame(() => { wait = 0; drawCalc(true); }); };
@@ -268,7 +343,7 @@ function drawCalc(moving) {
   $('#m').max = lineMax(); $('#m').value = c.m;
   const tm = trackMax(c.m, c.W, c.L, pat(), C.tpat, C.ch && lampOk()); $('#t').max = Math.max(1, tm); $('#t').value = c.t; $('#t').disabled = !tm;
   $('#to').textContent = c.t ? c.t + ' м' : tm ? 'нет' : 'не помещается рядом с линиями'; $('#tpat').hidden = !c.t || (c.m && pat() !== 'frame'); press('[data-tpat]', d => d.tpat === C.tpat);
-  light(c); const lm = lampMax(c.m, c.t); press('[data-lamp]', d => d.lamp === (lm ? C.ch : '')); $$('[data-lamp]').forEach(b => { b.disabled = !lm && !!b.dataset.lamp; }); $('#lampn').hidden = !c.k || lm < 2; $('#lo').textContent = c.k; $('#lampno').hidden = !!lm;
+  result(c); light(c); const lm = lampMax(c.m, c.t); press('[data-lamp]', d => d.lamp === (lm ? C.ch : '')); $$('[data-lamp]').forEach(b => { b.disabled = !lm && !!b.dataset.lamp; }); $('#lampn').hidden = !c.k || lm < 2; $('#lo').textContent = c.k; $('#lampno').hidden = !!lm;
   const { segs, tr, heads, spots, lamps } = layout(c.n, c.m, c.t, c.W, c.L, pat(), C.tpat, c.k), top = C.view === 'top';
   $('#plan').hidden = top && !noGL; if (noGL || innerWidth > 900) html('#plan', plan(c, spots, segs, noGL, tr, lamps));
   $('#dw').hidden = $('#dl').hidden = !top || noGL; $('#dw').textContent = num(c.W) + ' м'; $('#dl').textContent = num(c.L) + ' м';
@@ -284,8 +359,11 @@ function load3d() {
 }
 const near = new IntersectionObserver(e => { if (e.some(x => x.isIntersecting)) { near.disconnect(); load3d(); } }, { rootMargin: '700px' });
 /* калькулятор: отдельный экран поверх сайта, у него своя ссылка #raschet */
-function openCalc() { load3d(); open($('#calc'), '#raschet'); drawCalc(); }
-$('#calcBack').onclick = () => close($('#calc'));
+function openCalc() { load3d(); from = 0; open($('#calc'), '#raschet'); show(C.edge ? 'result' : 'type'); ['mat', 'satin', 'gloss', 'color', 'fabric', 'spots', 'lines', 'track', 'lamp', 'float'].forEach(n => { new Image().src = `img/t/${n}.jpg`; }); }
+$('#calcBack').onclick = () => { if (wins.length) back(wins.length - 1); };
+$('#calcEnd').onclick = () => close($('#calc'));
+$('#ask').addEventListener('input', () => { if (step === 'own') ownSize(); });
+$('#ask').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') answer('ok'); });
 /* клавиатура на телефоне закрывает низ экрана: сжимаем калькулятор до видимой части */
 if (window.visualViewport) { const vv = visualViewport, fit = () => { const k = innerHeight - vv.height > 120 && vv.scale < 1.05, s = $('.app').style; s.height = k ? vv.height + 'px' : ''; s.transform = k ? `translateY(${vv.offsetTop}px)` : ''; }; vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit); }
 $('#form').addEventListener('input', e => {
@@ -314,8 +392,12 @@ document.addEventListener('click', e => {
   if (d.g !== undefined) { group = d.g; drawList(); }
   else if (d.open) openItem(d.open);
   else if (d.add) toggle(d.add);
+  else if (d.a !== undefined) answer(d.a);
+  else if (d.edit) edit(d.edit);
+  else if (d.o) { const e = $('#q' + d.o); e.value = num(clamp((read('q' + d.o, d.o) || C[d.o.toUpperCase()]) + +d.by, LIM[d.o])); ownSize(); }
+  else if (d.more) { C.tab = d.more; kind = ''; go('all'); }
   else if (d.type) pickType(d.type);
-  else if (d.tab) { C.tab = d.tab; $('.pans').scrollTop = 0; drawCalc(); if (d.tab === 'sum' && innerWidth >= 900) $('[data-pan=sum]').scrollIntoView({ block: 'nearest' }); }
+  else if (d.tab) { C.tab = d.tab; if (step === 'result') { kind = ''; return go('all'); } $('.pans').scrollTop = 0; drawCalc(); if (d.tab === 'sum' && innerWidth >= 900) $('[data-pan=sum]').scrollIntoView({ block: 'nearest' }); }
   else if (d.sub) { C.sub = d.sub; drawCalc(); }
   else if (d.n) { setSize(d.n, clamp(Math.round((C[d.n.toUpperCase()] + +d.by) * 10) / 10, LIM[d.n])); showSize(); later(); }
   else if (d.fin) { C.fin = d.fin; drawCalc(); }
@@ -345,7 +427,7 @@ fetch('data.json?v=7').then(r => r.json()).then(j => {
   $$('[data-wa]').forEach(a => { a.href = waLink(a.dataset.wa); a.target = '_blank'; a.rel = 'noopener'; });
   $('#faq').innerHTML = D.faq.map(([q, a]) => `<details><summary>${esc(q)}</summary><p>${esc(a)}</p></details>`).join('');
   $('#contacts').innerHTML = `<div><dt>Телефон и WhatsApp</dt><dd><a href="tel:+${c.phone}">${esc(c.phoneText)}</a></dd></div><div><dt>Цех и образцы</dt><dd><a href="${c.map}" target="_blank" rel="noopener">${esc(c.address)}</a></dd></div><div><dt>Instagram</dt><dd><a href="https://www.instagram.com/${c.instagram}/" target="_blank" rel="noopener">@${esc(c.instagram)}</a></dd></div>`;
-  $('#asks').innerHTML = $('#types').innerHTML = Object.entries(TYPES).map(([k, v]) => `<button type="button" data-type="${k}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[k]}"/></svg>${v[0]}</button>`).join('');
+  $('#types').innerHTML = Object.entries(TYPES).map(([k, v]) => `<button type="button" data-type="${k}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[k]}"/></svg>${v[0]}</button>`).join('');
   $('#fin').innerHTML = Object.entries(FIN).map(([k, v]) => `<button type="button" data-fin="${k}">${v}</button>`).join('');
   $('#cols').innerHTML = COLORS.map((x, n) => `<button type="button" data-col="${n}" aria-label="${x[0]}" style="background:${x[1]}"></button>`).join('');
   drawList(); drawCalc(); badge(); near.observe($('#raschet'));

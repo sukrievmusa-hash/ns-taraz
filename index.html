@@ -8,7 +8,7 @@
 <link rel="icon" href="img/icon.png">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geologica:wght@400;500;600;700&display=swap">
-<link rel="stylesheet" href="style.css?v=11">
+<link rel="stylesheet" href="style.css?v=12">
 </head>
 <body>
 <header class="top">
@@ -45,7 +45,7 @@
 <section class="calc" id="raschet">
   <div class="wrap promo">
     <div><h2>Соберите свой потолок</h2>
-      <p class="lead">Выберите комнату, размеры и свет. Увидите её в 3D и сразу узнаете примерную цену.</p>
+      <p class="lead">Ответьте на пять простых вопросов. Покажем готовый потолок в 3D и примерную цену.</p>
       <a class="btn white" href="#raschet">Открыть калькулятор</a></div>
     <a href="#raschet" tabindex="-1" aria-hidden="true"><img src="img/raschet.jpg" alt="" loading="lazy" draggable="false"></a>
   </div>
@@ -75,8 +75,8 @@
 
 <button class="basket" id="basket" hidden><span>Мой проект</span><b id="count"></b></button>
 <dialog id="calc" aria-label="Расчёт потолка"><div class="app">
-  <header><button type="button" class="back" id="calcBack">‹ На сайт</button><b>Расчёт потолка</b></header>
-  <div class="ask" id="ask"><h3>Какая это комната?</h3><div id="asks"></div></div>
+  <header><button type="button" class="back" id="calcBack">‹ На сайт</button><b id="calcName">Расчёт потолка</b><button type="button" class="back end" id="calcEnd" hidden>На сайт</button></header>
+  <div class="ask" id="ask"><div><p id="askn"></p><div id="askbar"></div><h3 id="askh" tabindex="-1"></h3><p id="askp"></p><div id="asks"></div><p class="small" id="eg">Картинки показывают идею, это не фото наших объектов.</p></div></div>
   <div class="work" id="work" hidden>
     <div class="view" id="view3d"><p class="load">Рисуем комнату…</p>
       <div class="seg left"><button type="button" data-view="room" aria-pressed="true">Комната</button><button type="button" data-view="top" aria-pressed="false">Потолок</button></div>
@@ -85,6 +85,7 @@
       <div id="plan" aria-hidden="true"></div><b class="dim" id="dw" hidden></b><b class="dim" id="dl" hidden></b>
     </div>
     <form id="form" autocomplete="off">
+      <div id="res"><div id="tiles"></div><div class="acts"><button type="button" data-more="sum">Из чего цена</button><button type="button" data-more="light">Настроить точнее</button></div></div>
       <div class="ctabs"><button type="button" data-tab="room">Комната</button><button type="button" data-tab="size">Размер</button><button type="button" data-tab="fin">Полотно</button><button type="button" data-tab="light">Свет</button><button type="button" data-tab="sum">Смета</button></div>
       <div class="pans">
         <section data-pan="room"><h4>Комната</h4><div id="types"></div></section>
@@ -113,12 +114,12 @@
         </section>
         <section data-pan="sum"><h4>Смета</h4><ul id="parts"></ul><p class="small" id="luxt"></p><p class="small">Это ориентир. Точную цену назовёт замерщик: она зависит от углов, карнизов и вывода проводов.</p></section>
       </div>
-      <div class="sum"><button type="button" data-tab="sum"><span>Примерно</span><output id="total"></output></button><button class="btn red" type="submit" id="addCalc">В проект</button></div>
+      <div class="sum"><button type="button" data-tab="sum"><span>Примерно</span><output id="total"></output></button><button class="btn red" type="submit" id="addCalc">Оставить заявку</button></div>
     </form>
   </div>
 </div></dialog>
 <dialog id="item" aria-label="Описание потолка"></dialog>
 <dialog id="proj" aria-label="Мой проект"></dialog>
-<script src="app.js?v=9"></script>
+<script src="app.js?v=10"></script>
 </body>
 </html>
