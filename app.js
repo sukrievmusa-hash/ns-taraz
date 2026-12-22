@@ -7,7 +7,7 @@ const COLORS = [['Терракота', '#b4532f'], ['Графит', '#4a4d52'], 
 const FIN = { mat: 'Матовый', satin: 'Сатин', gloss: 'Глянец', color: 'Цветной', fabric: 'Ткань' };
 let D, group = '', room = '';
 let P = { items: [], calc: null, name: '', when: '', stage: '' };
-let C = { W: 4, L: 5, fin: 'mat', color: 0, spots: 6, black: false, pat: 'along', view: 'room', day: false };
+let C = { W: 4, L: 5, fin: 'mat', color: 0, spots: 8, black: false, pat: 'along', view: 'room', day: false };
 try { P = { ...P, ...JSON.parse(localStorage.getItem(KEY)) }; } catch (e) {}
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(P)); } catch (e) {} };
 const waLink = t => `https://wa.me/${D.company.phone}?text=${encodeURIComponent(t)}`;
@@ -131,6 +131,16 @@ function lineSegs(m, W, L) {
   const n = Math.ceil(m / (L * .8)), len = m / n;
   return Array.from({ length: n }, (_, i) => { const x = ((i + 1) / (n + 1) - .5) * W; return [x, -len / 2, x, len / 2]; });
 }
+/* спот не может стоять на световой линии: отодвигаем в сторону */
+function avoid(spots, segs, W, L) {
+  return spots.map(([x, z]) => {
+    for (const [a, b, c, d] of segs) {
+      const X = c - a, Z = d - b, q = clamp(((x - a) * X + (z - b) * Z) / (X * X + Z * Z), [0, 1]), dx = x - a - X * q, dz = z - b - Z * q, r = Math.hypot(dx, dz), need = .32;
+      if (r < need) { const l = Math.hypot(X, Z), s = r > .01 ? 1 / r : 0, ux = s ? dx * s : -Z / l * (x > 0 ? -1 : 1), uz = s ? dz * s : X / l; x += ux * (need - r); z += uz * (need - r); }
+    }
+    return [clamp(x, [.2 - W / 2, W / 2 - .2]), clamp(z, [.2 - L / 2, L / 2 - .2])];
+  });
+}
 function plan(c, spots, segs, big) {
   const k = big ? 210 / Math.max(c.W, c.L) : (46 + 5 * Math.max(c.W, c.L)) / Math.max(c.W, c.L), w = c.W * k, h = c.L * k, f = n => n.toFixed(1);
   return `<svg width="${f(w + 46)}" height="${f(h + 24)}"><rect x="2" y="2" width="${f(w)}" height="${f(h)}" rx="2" fill="rgba(255,255,255,.14)" stroke="#fff" stroke-width="1.5"/><g transform="translate(${f(2 + w / 2)} ${f(2 + h / 2)})" stroke="#f3d3a4" stroke-width="2">${segs.map(s => `<path d="M${f(s[0] * k)} ${f(s[1] * k)}L${f(s[2] * k)} ${f(s[3] * k)}"/>`).join('')}${spots.map(s => `<circle cx="${f(s[0] * k)}" cy="${f(s[1] * k)}" r="1.6" fill="#fff" stroke="none"/>`).join('')}</g><text x="${f(2 + w / 2)}" y="${f(h + 18)}" text-anchor="middle">${num(c.W)}</text><text x="${f(w + 8)}" y="${f(h / 2 + 6)}">${num(c.L)}</text></svg>`;
@@ -145,7 +155,7 @@ function drawCalc() {
   $('#colors').hidden = C.fin !== 'color'; $('#spotc').hidden = !C.spots; $('#pat').hidden = !c.m;
   $('#cols').innerHTML = COLORS.map((x, n) => `<button type="button" data-col="${n}" aria-label="${x[0]}" aria-pressed="${n === C.color}" style="background:${x[1]}"></button>`).join('');
   press('[data-view]', d => d.view === C.view); press('[data-day]', d => !!d.day === C.day); press('[data-black]', d => !!d.black === C.black); press('[data-pat]', d => d.pat === C.pat);
-  const spots = spotGrid(C.spots, c.W, c.L), segs = lineSegs(c.m, c.W, c.L), top = C.view === 'top';
+  const segs = lineSegs(c.m, c.W, c.L), spots = avoid(spotGrid(C.spots, c.W, c.L), segs, c.W, c.L), top = C.view === 'top';
   $('#plan').hidden = top && !noGL; $('#plan').innerHTML = plan(c, spots, segs, noGL);
   $('#dw').hidden = $('#dl').hidden = !top || noGL; $('#dw').textContent = num(c.W) + ' м'; $('#dl').textContent = num(c.L) + ' м';
   if (room3d) room3d.draw({ ...c, spots, segs, fin: C.fin, view: C.view, day: C.day, black: C.black,
@@ -155,7 +165,7 @@ function drawCalc() {
 /* 3D загружается, только когда человек долистал до расчёта */
 const near = new IntersectionObserver(e => {
   if (!e.some(x => x.isIntersecting) || !D) return; near.disconnect();
-  import('./room3d.js?v=3').then(m => { room3d = m.createRoom($('#view3d')); }).catch(() => { noGL = true; $('#view3d').classList.add('flat'); }).then(() => { $('.load').remove(); drawCalc(); });
+  import('./room3d.js?v=4').then(m => { room3d = m.createRoom($('#view3d')); }).catch(() => { noGL = true; $('#view3d').classList.add('flat'); }).then(() => { $('.load').remove(); drawCalc(); });
 }, { rootMargin: '700px' });
 $('#form').addEventListener('input', e => {
   const id = e.target.id;
