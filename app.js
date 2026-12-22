@@ -10,7 +10,7 @@ let P = { items: [], calc: null, name: '', when: '', stage: '' };
 /* комнаты в расчёте: название и обычный размер */
 const TYPES = { living: ['Гостиная', 4, 5], bed: ['Спальня', 3.6, 4], kitchen: ['Кухня', 3, 3.8], kids: ['Детская', 3, 4], bath: ['Ванная', 2, 2.4], hall: ['Коридор', 1.8, 4.5], office: ['Офис', 5, 6], other: ['Другая', 4, 4] };
 const ICON = { living: 'M4 12V9a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3v3M2 13a2 2 0 0 1 4 0v2h12v-2a2 2 0 0 1 4 0v6H2zM5 19v2M19 19v2', bed: 'M3 20V5M3 16h18v4M21 16v-3a3 3 0 0 0-3-3h-7v6M7 13h.01', kitchen: 'M5 10h14v7a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3zM2 12h3M19 12h3M4 7h16M12 7V4', kids: 'M12 21a6 6 0 1 0 0-12 6 6 0 0 0 0 12zM7.5 10a3 3 0 1 1 2-4M16.500 10a3 3 0 1 0-2-4M10 14h.01M14 14h.01M10.500 17.500h3', bath: 'M2 12h20v2a5 5 0 0 1-5 5H7a5 5 0 0 1-5-5zM5 12V6a2.500 2.500 0 0 1 5 0M7 19v2M17 19v2', hall: 'M6 21V3h12v18M3 21h18M14 12h.01', office: 'M3 5h18v11H3zM12 16v4M8 20h8', other: 'M4 4h16v16H4zM4 9h16' };
-let C = { type: '', tab: 'room', sub: 'lines', W: 4, L: 5, fin: 'mat', color: 0, spots: 8, m: null, t: 0, tpat: 'line', own: false, sized: false, black: false, pat: 'frame', view: 'room', day: false };
+let C = { type: '', tab: 'room', sub: 'lines', W: 4, L: 5, fin: 'mat', color: 0, spots: 8, m: null, t: 0, tpat: 'line', ch: '', chn: 1, own: false, sized: false, black: false, pat: 'frame', view: 'room', day: false };
 try { P = { ...P, ...JSON.parse(localStorage.getItem(KEY)) }; } catch (e) {}
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(P)); } catch (e) {} };
 const waLink = t => `https://wa.me/${D.company.phone}?text=${encodeURIComponent(t)}`;
@@ -107,8 +107,24 @@ function setSize(id, v) {
 /* света не больше, чем помещается в комнату; пока человек сам не выбрал споты, их число растёт с площадью */
 const even = v => 2 * Math.floor(v / 2);
 const spotMax = () => even(clamp(C.W * C.L * 1.2, [4, 40]));
-const spotN = () => { const S = C.W * C.L; return Math.min(spotMax(), C.own ? C.spots : Math.max(S < 3 ? 2 : 4, 2 * Math.round(S / 5))); };
-const lineMax = () => { const { W, L } = C; return Math.max(1, Math.floor(Math.min(30, C.pat === 'frame' ? frameMax(W, L) : Math.min(W * L * 1.2, Math.max(1, Math.floor(W / .35 - 1)) * L * .8)))); };
+/* ---------- сколько света на самом деле ----------
+   Освещённость = световой поток × доля, дошедшая до пола / площадь. Потоки обычных светильников, лм:
+   спот GX53 10 Вт, метр линии, светильник трека, люстра; у парящей подсветки в комнату попадает малая часть. */
+const LM = { spot: 800, line: 1000, head: 700, float: 150, ring: 3500, horn: 3000, flat: 3000 };
+const LAMPS = { ring: 'Кольцо', horn: 'Рожки', flat: 'Плоская' };
+const NORM = { bath: 100, hall: 100, office: 300 };                    // остальные комнаты 200 лк на полу
+const norm = () => NORM[C.type] || 200;
+const useful = () => { const i = C.W * C.L / (2.8 * (C.W + C.L)); return .8 * i / (i + .6); };    // чем теснее комната, тем больше света теряется на стенах
+const lampOk = () => Math.min(C.W, C.L) >= 1.6;
+const lampMax = (m, t) => { const b = lampBox(m, t, C.W, C.L, pat(), C.tpat); return lampOk() ? clamp(Math.floor((b.long ? b.l : b.w) / (b.tight ? .9 : 1.8)), [1, 4]) : 0; };
+const lampN = (m, t) => C.ch ? Math.min(C.chn, lampMax(m, t)) : 0;
+const headN = t => Math.round(t / .8);
+const pat = () => C.ch && lampOk() && C.pat === 'zig' ? 'frame' : C.pat;        // зигзаг идёт через центр, там висит люстра
+const flux = (n, m, t) => n * LM.spot + m * LM.line + headN(t) * LM.head + lampN(m, t) * (LM[C.ch] || 0) + ($('#fl').checked ? 2 * (C.W + C.L) * LM.float : 0);
+const lack = (m, t) => Math.max(0, 2 * Math.ceil((norm() * C.W * C.L / useful() - flux(0, m, t)) / LM.spot / 2 - .05));   // сколько спотов нужно до нормы
+/* пока человек сам не выбрал споты, их столько, чтобы света хватало */
+const spotN = (m, t) => { const S = C.W * C.L; return Math.min(spotMax(), C.own ? C.spots : Math.max(S < 3 ? 2 : 4, 2 * Math.round(S / 5), lack(m, t))); };
+const lineMax = () => { const { W, L } = C; return Math.max(1, Math.floor(Math.min(30, pat() === 'frame' ? frameMax(W, L) : Math.min(W * L * 1.2, Math.max(1, Math.floor(W / .35 - 1)) * L * .8)))); };
 /* сначала стоит квадрат из линий: отступ от стен четверть комнаты, но не больше метра */
 const lineN = () => { const { W, L } = C, a = Math.min(W, L), d = clamp(a / 4, [.4, 1]); return Math.min(lineMax(), C.m !== null ? C.m : a < 1.6 ? 0 : Math.round(2 * (W + L - 4 * d))); };
 function pickType(t) {
@@ -122,15 +138,16 @@ function showSize(skip) {
   $('#wr').value = C.W; $('#lr').value = C.L;
 }
 function calc() {
-  const W = C.W, L = C.L, n = spotN(), m = lineN(), t = Math.min(C.t, trackMax(m, C.W, C.L, C.pat, C.tpat)), S = W * L, per = 2 * (W + L), i = byId(C.fin), k = D.calc;
+  const W = C.W, L = C.L, m = lineN(), t = Math.min(C.t, trackMax(m, C.W, C.L, pat(), C.tpat, C.ch && lampOk())), kl = lampN(m, t), n = spotN(m, t), S = W * L, per = 2 * (W + L), i = byId(C.fin), k = D.calc;
   const inst = !k.noInstall.includes(C.fin), fl = $('#fl').checked, tp = $('#tp').checked;
   const R = [[`Полотно ${FIN[C.fin].toLowerCase()}, ${num(S)} м²`, S * i.price], ['Монтаж', inst ? S * k.install : null]];
   if (n) R.push([`Споты, ${n} шт`, n * byId('spots').price]);
   if (m) R.push([`Световые линии, ${m} м`, m * byId('lines').price]);
   if (t) R.push([`Магнитный трек, ${t} м`, t * byId('track').price]);
+  if (kl) R.push([`Люстра «${LAMPS[C.ch]}», ${kl} шт`, null]);
   if (fl) R.push([`Парящий профиль, ${num(per)} м`, per * byId('float').price]);
   if (tp) R.push([`Чёрная лента, ${num(per)} м`, per * byId('tape').price]);
-  return { W, L, n, m, t, fl, tp, R, inst, total: Math.round(R.reduce((a, r) => a + (r[1] || 0), 0) / 100) * 100 };
+  return { W, L, n, m, t, k: kl, lx: flux(n, m, t) * useful() / S, fl, tp, R, inst, total: Math.round(R.reduce((a, r) => a + (r[1] || 0), 0) / 100) * 100 };
 }
 /* ---------- раскладка света ----------
    Всё симметрично относительно центра комнаты: споты стоят ровными рядами между стеной и линиями. */
@@ -173,10 +190,11 @@ function around(n, X, Z) {
   for (let i = 1; i <= b; i++) { const x = (2 * i / (b + 1) - 1) * X; out.push([x, -Z], [x, Z]); }
   return out;
 }
-function spotsFor(n, m, W, L, pat) {
+function spotsFor(n, m, W, L, pat, lamps) {
+  if (!m && lamps) { const d = clamp(Math.min(W, L) / 5, [.25, .7]); return around(n, W / 2 - d, L / 2 - d); }   // в центре люстра, споты по кругу
   if (!m) return grid(n, W, L);
   if (pat === 'frame') {
-    const f = frames(m, W, L), [w, l] = f[0], [iw, il] = f[f.length - 1], ring = Math.min((W - w) / 2, (L - l) / 2), inside = Math.min(iw, il) >= 1, room = inside ? 2 * Math.floor(iw * il * 2) : 0;
+    const f = frames(m, W, L), [w, l] = f[0], [iw, il] = f[f.length - 1], ring = Math.min((W - w) / 2, (L - l) / 2), inside = !lamps && Math.min(iw, il) >= 1, room = inside ? 2 * Math.floor(iw * il * 2) : 0;
     if (ring < .4 && room >= n) return grid(n, iw, il);
     const X = (W + w) / 4, Z = (L + l) / 4, fit = Math.max(4, 2 * Math.floor(2 * (X + Z) / .6)), out = n - Math.min(room, Math.max(0, n - fit));
     return [...around(out, X, Z), ...grid(n - out, iw, il)];
@@ -185,41 +203,57 @@ function spotsFor(n, m, W, L, pat) {
   return between(n, lineCount(m, L) + 1, W, L);
 }
 /* ровные ряды в промежутках между полосами */
-function between(n, g, W, L) {
-  const X = i => ((i + .5) / g - .5) * W, cnt = Array(g).fill(0);
-  if (n % g === 0) cnt.fill(n / g); else if (2 * L / n >= .55) cnt[0] = cnt[g - 1] = n / 2;
-  else for (let r = n; r > 0; r -= 2) { let k = 0; for (let i = 1; i < g / 2; i++) if (cnt[i] < cnt[k]) k = i; if (k === g - 1 - k) cnt[k] += 2; else { cnt[k]++; cnt[g - 1 - k]++; } }
+function between(n, g, W, L, lamps) {
+  const X = i => ((i + .5) / g - .5) * W, cnt = Array(g).fill(0), mid = lamps && g % 2 ? (g - 1) / 2 : -1;   // в средний ряд под люстру споты не ставим
+  if (n % g === 0 && mid < 0) cnt.fill(n / g); else if (2 * L / n >= .55) cnt[0] = cnt[g - 1] = n / 2;
+  else for (let r = n; r > 0; r -= 2) { let k = 0; for (let i = 1; i < g / 2; i++) if (i !== mid && cnt[i] < cnt[k]) k = i; if (k === g - 1 - k) cnt[k] += 2; else { cnt[k]++; cnt[g - 1 - k]++; } }
   return cnt.flatMap((c, i) => column(X(i), c, L));
 }
 /* магнитный трек: внутри квадрата из линий, по центру между полосами или сам по себе */
 const rect = ([w, l]) => { const x = w / 2, z = l / 2; return [[-x, -z, x, -z], [x, -z, x, z], [x, z, -x, z], [-x, z, -x, -z]]; };
-const runs = (t, w, max) => { const k = Math.ceil(t / max - .001); return Array.from({ length: k }, (_, i) => { const x = ((i + .5) / k - .5) * w; return [x, -t / k / 2, x, t / k / 2]; }); };
+const runs = (t, w, max, two) => { let k = Math.ceil(t / max - .001); if (two) k = 2 * Math.ceil(k / 2); return Array.from({ length: k }, (_, i) => { const x = ((i + .5) / k - .5) * w; return [x, -t / k / 2, x, t / k / 2]; }); };
 const inner = (m, W, L) => frames(m, W, L).pop();
-function trackMax(m, W, L, pat, tpat) {
+function trackMax(m, W, L, pat, tpat, lamps) {
   const box = pat === 'frame' && m, [w, l] = box ? inner(m, W, L) : [W, L], sq = 2 * (w + l - 4 * WALL);
   if (tpat === 'frame' && (box || !m) && Math.min(w, l) >= 1.2) return Math.min(30, Math.floor(sq));
+  if (box && lamps && w < 1.4) return 0;
   if (box) return Math.max(0, Math.min(30, Math.floor(Math.floor(w / .5) * (l - .4))));
   return Math.floor(Math.min(30, (m && pat === 'zig' ? 2 : Math.max(1, Math.floor(W / .4 - 2 - (m ? lineCount(m, L) : 0)))) * L * .8));
 }
-function layout(n, m, t, W, L, pat, tpat) {
-  const lines = lineSegs(m, W, L, pat), done = (segs, tr, spots) => ({ segs, tr, spots, heads: tr.flatMap(([a, b, c, d]) => { const k = Math.max(1, Math.round(Math.hypot(c - a, d - b) / .8)); return Array.from({ length: k }, (_, i) => [a + (c - a) * (i + .5) / k, b + (d - b) * (i + .5) / k]); }) });
-  if (!t) return done(lines, [], spotsFor(n, m, W, L, pat));
-  if (m && pat === 'frame') { const [w, l] = frames(m, W, L)[0], [iw, il] = inner(m, W, L); return done(lines, tpat === 'frame' && Math.min(iw, il) >= 1.2 ? rect(frames(t, iw, il)[0]) : runs(t, iw, il - .4), around(n, (W + w) / 4, (L + l) / 4)); }
-  if (!m && tpat === 'frame' && Math.min(W, L) >= 1.2) return done([], rect(frames(t, W, L)[0]), spotsFor(n, t, W, L, 'frame'));
+/* место под люстры: внутри квадрата из линий или трека, иначе вся комната; ряд люстр идёт вдоль полос и трека */
+function lampBox(m, t, W, L, pat, tpat) {
+  const fr = m && pat === 'frame', [bw, bl] = fr ? inner(m, W, L) : [W, L], sq = t && tpat === 'frame' && (fr || !m) && Math.min(bw, bl) >= 1.2 ? frames(t, bw, bl)[0] : null, ok = sq && Math.min(...sq) >= .8;
+  const [w, l] = ok ? sq : [bw, bl], long = (m && !fr) || (t && !ok) || l >= w; return { w, l, long, square: ok, tight: fr || ok };
+}
+function layout(n, m, t, W, L, pat, tpat, k = 0) {
+  const lines = lineSegs(m, W, L, pat), fr = pat === 'frame', box = lampBox(m, t, W, L, pat, tpat), square = (w, l) => k ? box.square : tpat === 'frame' && Math.min(w, l) >= 1.2;
+  const lamps = Array.from({ length: k }, (_, i) => { const q = ((i + .5) / k - .5) * (box.tight ? 1 : .8); return box.long ? [0, q * box.l] : [q * box.w, 0]; });
+  const done = (segs, tr, spots) => ({ segs, tr, spots, lamps, heads: tr.flatMap(([a, b, c, d]) => { const k = Math.max(1, Math.round(Math.hypot(c - a, d - b) / .8)); return Array.from({ length: k }, (_, i) => [a + (c - a) * (i + .5) / k, b + (d - b) * (i + .5) / k]); }) });
+  if (!t && !(k && m && !fr)) return done(lines, [], spotsFor(n, m, W, L, pat, k));
+  if (m && pat === 'frame') { const [w, l] = frames(m, W, L)[0], [iw, il] = inner(m, W, L); return done(lines, !t ? [] : square(iw, il) ? rect(frames(t, iw, il)[0]) : runs(t, iw, il - .4, k), around(n, (W + w) / 4, (L + l) / 4)); }
+  if (!m && square(W, L)) return done([], rect(frames(t, W, L)[0]), spotsFor(n, t, W, L, 'frame', k));
   if (m && pat === 'zig') { const z = lineSegs(m, W / 1.5, L, pat); if (z[0][0] !== z[0][2]) return done(z, [-.3, .3].map(k => [k * W, -t / 4, k * W, t / 4]), [...column(-.42 * W, n / 2, L), ...column(.42 * W, n / 2, L)]); }
   /* полосы и трек вперемешку, но симметрично: снаружи линии, ближе к центру трек */
-  const kt = Math.ceil(t / (L * .8) - .001); let kl = m ? lineCount(m, L) : 0; if (kt % 2 && kl % 2) kl++;
+  let kt = t ? Math.ceil(t / (L * .8) - .001) : 0, kl = m ? lineCount(m, L) : 0; if (k) { kt = 2 * Math.ceil(kt / 2); kl = 2 * Math.ceil(kl / 2); } else if (kt % 2 && kl % 2) kl++;
   const half = [...Array(kl >> 1).fill(0), ...Array(kt >> 1).fill(1)], all = [...half, ...(kl % 2 ? [0] : kt % 2 ? [1] : []), ...half.slice().reverse()], N = all.length;
   const strip = (type, len) => all.flatMap((v, i) => { const x = ((i + 1) / (N + 1) - .5) * W; return v === type ? [[x, -len / 2, x, len / 2]] : []; });
-  return done(m ? strip(0, m / kl) : [], strip(1, t / kt), between(n, N + 1, W, L));
+  return done(m ? strip(0, m / kl) : [], t ? strip(1, t / kt) : [], between(n, N + 1, W, L, k));
 }
-function plan(c, spots, segs, big, tr) {
+function plan(c, spots, segs, big, tr, lamps) {
   const k = big ? 210 / Math.max(c.W, c.L) : (46 + 5 * Math.max(c.W, c.L)) / Math.max(c.W, c.L), w = c.W * k, h = c.L * k, f = n => n.toFixed(1);
-  return `<svg width="${f(w + 46)}" height="${f(h + 24)}"><rect x="2" y="2" width="${f(w)}" height="${f(h)}" rx="2" fill="rgba(255,255,255,.14)" stroke="#fff" stroke-width="1.5"/><g transform="translate(${f(2 + w / 2)} ${f(2 + h / 2)})" stroke="#f3d3a4" stroke-width="2">${segs.map(s => `<path d="M${f(s[0] * k)} ${f(s[1] * k)}L${f(s[2] * k)} ${f(s[3] * k)}"/>`).join('')}${tr.map(s => `<path stroke="#a3978e" stroke-dasharray="4 2" d="M${f(s[0] * k)} ${f(s[1] * k)}L${f(s[2] * k)} ${f(s[3] * k)}"/>`).join('')}${spots.map(s => `<circle cx="${f(s[0] * k)}" cy="${f(s[1] * k)}" r="1.6" fill="#fff" stroke="none"/>`).join('')}</g><text x="${f(2 + w / 2)}" y="${f(h + 18)}" text-anchor="middle">${num(c.W)}</text><text x="${f(w + 8)}" y="${f(h / 2 + 6)}">${num(c.L)}</text></svg>`;
+  return `<svg width="${f(w + 46)}" height="${f(h + 24)}"><rect x="2" y="2" width="${f(w)}" height="${f(h)}" rx="2" fill="rgba(255,255,255,.14)" stroke="#fff" stroke-width="1.5"/><g transform="translate(${f(2 + w / 2)} ${f(2 + h / 2)})" stroke="#f3d3a4" stroke-width="2">${segs.map(s => `<path d="M${f(s[0] * k)} ${f(s[1] * k)}L${f(s[2] * k)} ${f(s[3] * k)}"/>`).join('')}${tr.map(s => `<path stroke="#a3978e" stroke-dasharray="4 2" d="M${f(s[0] * k)} ${f(s[1] * k)}L${f(s[2] * k)} ${f(s[3] * k)}"/>`).join('')}${spots.map(s => `<circle cx="${f(s[0] * k)}" cy="${f(s[1] * k)}" r="1.6" fill="#fff" stroke="none"/>`).join('')}${lamps.map(s => `<circle cx="${f(s[0] * k)}" cy="${f(s[1] * k)}" r="4" fill="none"/>`).join('')}</g><text x="${f(2 + w / 2)}" y="${f(h + 18)}" text-anchor="middle">${num(c.W)}</text><text x="${f(w + 8)}" y="${f(h / 2 + 6)}">${num(c.L)}</text></svg>`;
 }
 let room3d = null, noGL = false, wait = 0;
 const html = (s, h) => { const e = $(s); if (e._h !== h) e.innerHTML = e._h = h; };       // не трогаем страницу, если ничего не поменялось
 const later = () => { if (!wait) wait = requestAnimationFrame(() => { wait = 0; drawCalc(true); }); };
+/* подсказка: хватит ли света вечером, и кнопка, которая добавляет недостающее */
+function light(c) {
+  const r = c.lx / norm(), need = Math.min(spotMax(), lack(c.m, c.t)), add = need - c.n, e = $('#lux');
+  const word = r < .35 ? 'Темно' : r < .9 ? 'Мало света' : r > 2.5 ? 'Ярко, с запасом' : 'Света хватает';
+  e.className = r < .9 ? 'low' : ''; e.disabled = !(r < .9 && add > 0); e.dataset.need = need;
+  html('#lux', `${word}${r < .9 && add > 0 ? `<b>+${add} ${add % 10 > 1 && add % 10 < 5 && (add < 10 || add > 20) ? 'спота' : 'спотов'}</b>` : ''}`);
+  $('#luxt').textContent = `Вечером света около ${Math.round(c.lx / 10) * 10} лк, для этой комнаты нужно от ${norm()} лк.`;
+}
 function drawCalc(moving) {
   const c = calc(), press = (s, f) => $$(s).forEach(b => b.setAttribute('aria-pressed', f(b.dataset)));
   $('#mo').textContent = c.m ? c.m + ' м' : 'нет'; $('#so').textContent = c.n;
@@ -230,14 +264,15 @@ function drawCalc(moving) {
   $$('[data-pan]').forEach(e => e.classList.toggle('on', e.dataset.pan === C.tab)); $$('[data-part]').forEach(e => e.classList.toggle('on', e.dataset.part === C.sub));
   press('[data-fin]', d => d.fin === C.fin); press('[data-col]', d => +d.col === C.color); press('#calc [data-type]', d => d.type === C.type);
   $('.seg.right').hidden = C.type === 'bath' || C.type === 'hall';                       // там нет окна
-  press('[data-view]', d => d.view === C.view); press('[data-day]', d => !!d.day === C.day); press('[data-black]', d => !!d.black === C.black); press('[data-pat]', d => d.pat === C.pat);
+  press('[data-view]', d => d.view === C.view); press('[data-day]', d => !!d.day === C.day); press('[data-black]', d => !!d.black === C.black); press('[data-pat]', d => d.pat === pat()); $('[data-pat=zig]').hidden = pat() !== C.pat || (C.ch && lampOk());
   $('#m').max = lineMax(); $('#m').value = c.m;
-  const tm = trackMax(c.m, c.W, c.L, C.pat, C.tpat); $('#t').max = Math.max(1, tm); $('#t').value = c.t; $('#t').disabled = !tm;
-  $('#to').textContent = c.t ? c.t + ' м' : tm ? 'нет' : 'не помещается рядом с линиями'; $('#tpat').hidden = !c.t || (c.m && C.pat !== 'frame'); press('[data-tpat]', d => d.tpat === C.tpat);
-  const { segs, tr, heads, spots } = layout(c.n, c.m, c.t, c.W, c.L, C.pat, C.tpat), top = C.view === 'top';
-  $('#plan').hidden = top && !noGL; if (noGL || innerWidth > 900) html('#plan', plan(c, spots, segs, noGL, tr));
+  const tm = trackMax(c.m, c.W, c.L, pat(), C.tpat, C.ch && lampOk()); $('#t').max = Math.max(1, tm); $('#t').value = c.t; $('#t').disabled = !tm;
+  $('#to').textContent = c.t ? c.t + ' м' : tm ? 'нет' : 'не помещается рядом с линиями'; $('#tpat').hidden = !c.t || (c.m && pat() !== 'frame'); press('[data-tpat]', d => d.tpat === C.tpat);
+  light(c); const lm = lampMax(c.m, c.t); press('[data-lamp]', d => d.lamp === (lm ? C.ch : '')); $$('[data-lamp]').forEach(b => { b.disabled = !lm && !!b.dataset.lamp; }); $('#lampn').hidden = !c.k || lm < 2; $('#lo').textContent = c.k; $('#lampno').hidden = !!lm;
+  const { segs, tr, heads, spots, lamps } = layout(c.n, c.m, c.t, c.W, c.L, pat(), C.tpat, c.k), top = C.view === 'top';
+  $('#plan').hidden = top && !noGL; if (noGL || innerWidth > 900) html('#plan', plan(c, spots, segs, noGL, tr, lamps));
   $('#dw').hidden = $('#dl').hidden = !top || noGL; $('#dw').textContent = num(c.W) + ' м'; $('#dl').textContent = num(c.L) + ' м';
-  if (room3d) room3d.draw({ ...c, type: C.type || 'living', spots, segs, tr, heads, fin: C.fin, view: C.view, day: C.day, black: C.black,
+  if (room3d) room3d.draw({ ...c, type: C.type || 'living', spots, segs, tr, heads, lamps, lamp: C.ch, lm: LM, fin: C.fin, view: C.view, day: C.day, black: C.black,
     color: { mat: '#f4f2ee', satin: '#f1eeea', gloss: '#f2f3f4', color: COLORS[C.color][1], fabric: '#f0e9dc' }[C.fin],
     labels: (a, b) => { $('#dw').style.cssText = `left:${a[0]}px;top:${a[1]}px`; $('#dl').style.cssText = `left:${b[0]}px;top:${b[1]}px`; } }, moving === true);
 }
@@ -245,7 +280,7 @@ function drawCalc(moving) {
 let asked = false;
 function load3d() {
   if (asked || !D) return; asked = true;
-  import('./room3d.js?v=8').then(m => { room3d = m.createRoom($('#view3d')); }).catch(() => { noGL = true; $('#view3d').classList.add('flat'); }).then(() => { $('.load').remove(); drawCalc(); });
+  import('./room3d.js?v=9').then(m => { room3d = m.createRoom($('#view3d')); }).catch(() => { noGL = true; $('#view3d').classList.add('flat'); }).then(() => { $('.load').remove(); drawCalc(); });
 }
 const near = new IntersectionObserver(e => { if (e.some(x => x.isIntersecting)) { near.disconnect(); load3d(); } }, { rootMargin: '700px' });
 /* калькулятор: отдельный экран поверх сайта, у него своя ссылка #raschet */
@@ -265,7 +300,7 @@ $('#form').addEventListener('focusout', e => { if (LIM[e.target.id]) { e.target.
 $('#form').addEventListener('focusin', e => { if (LIM[e.target.id]) e.target.select(); });
 $('#form').addEventListener('submit', e => {
   e.preventDefault(); const c = calc(), t = [FIN[C.fin].toLowerCase() + (C.fin === 'color' ? ` (${COLORS[C.color][0].toLowerCase()})` : '')];
-  if (c.n) t.push(`споты ${C.black ? 'чёрные' : 'белые'} ${c.n} шт`); if (c.m) t.push(`линии ${c.m} м (${{ along: 'полосы', frame: 'квадрат', zig: 'зигзаг' }[C.pat]})`); if (c.t) t.push(`магнитный трек ${c.t} м`); if (c.fl) t.push('парящий профиль'); if (c.tp) t.push('чёрная лента'); if (!c.inst) t.push('без монтажа');
+  if (c.n) t.push(`споты ${C.black ? 'чёрные' : 'белые'} ${c.n} шт`); if (c.m) t.push(`линии ${c.m} м (${{ along: 'полосы', frame: 'квадрат', zig: 'зигзаг' }[pat()]})`); if (c.t) t.push(`магнитный трек ${c.t} м`); if (c.k) t.push(`люстра «${LAMPS[C.ch].toLowerCase()}» ${c.k} шт`); if (c.fl) t.push('парящий профиль'); if (c.tp) t.push('чёрная лента'); if (!c.inst) t.push('без монтажа');
   P.calc = { size: `${C.type && C.type !== 'other' ? TYPES[C.type][0] + ', ' : ''}${num(c.W)} × ${num(c.L)} м (${num(c.W * c.L)} м²)`, text: t.join(', '), total: c.total };
   save(); badge(); drawProj(); open($('#proj'));
 });
@@ -289,8 +324,11 @@ document.addEventListener('click', e => {
   else if (d.day !== undefined) { C.day = !!d.day; drawCalc(); }
   else if (d.black !== undefined) { C.black = !!d.black; drawCalc(); }
   else if (d.pat) { C.pat = d.pat; drawCalc(); }
+  else if (d.need) { C.spots = +d.need; C.own = true; drawCalc(); }
+  else if (d.lamp !== undefined) { C.ch = d.lamp; drawCalc(); }
+  else if (d.q) { const c = calc(); C.chn = clamp(c.k + +d.q, [1, lampMax(c.m, c.t)]); drawCalc(); }
   else if (d.tpat) { C.tpat = d.tpat; drawCalc(); }
-  else if (d.s) { C.spots = Math.max(0, Math.min(spotMax(), spotN() + +d.s)); C.own = true; drawCalc(); }
+  else if (d.s) { C.spots = Math.max(0, Math.min(spotMax(), calc().n + +d.s)); C.own = true; drawCalc(); }
   else if (d.k) { P[d.k] = P[d.k] === d.v ? '' : d.v; save(); drawProj(); }
   else if (d.del) { if (d.del === 'calc') { P.calc = null; save(); badge(); } else toggle(d.del); drawProj(); }
   else if (b.id === 'basket') { drawProj(); open($('#proj')); }

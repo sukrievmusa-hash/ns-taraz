@@ -8,7 +8,7 @@
 <link rel="icon" href="img/icon.png">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geologica:wght@400;500;600;700&display=swap">
-<link rel="stylesheet" href="style.css?v=8">
+<link rel="stylesheet" href="style.css?v=9">
 </head>
 <body>
 <header class="top">
@@ -81,6 +81,7 @@
     <div class="view" id="view3d"><p class="load">Рисуем комнату…</p>
       <div class="seg left"><button type="button" data-view="room" aria-pressed="true">Комната</button><button type="button" data-view="top" aria-pressed="false">Потолок</button></div>
       <div class="seg right"><button type="button" data-day="" aria-pressed="true">Вечер</button><button type="button" data-day="1" aria-pressed="false">День</button></div>
+      <button type="button" id="lux"></button>
       <div id="plan" aria-hidden="true"></div><b class="dim" id="dw" hidden></b><b class="dim" id="dl" hidden></b>
     </div>
     <form id="form" autocomplete="off">
@@ -98,17 +99,19 @@
         </section>
         <section data-pan="fin"><h4>Полотно</h4><div class="chips" id="fin"></div><div class="chips" id="colors" hidden><span id="cols"></span></div></section>
         <section data-pan="light"><h4>Свет</h4>
-          <div class="subs"><button type="button" data-sub="spots">Споты</button><button type="button" data-sub="lines">Линии</button><button type="button" data-sub="track">Трек</button><button type="button" data-sub="edge">Края</button></div>
+          <div class="subs"><button type="button" data-sub="spots">Споты</button><button type="button" data-sub="lines">Линии</button><button type="button" data-sub="track">Трек</button><button type="button" data-sub="lamp">Люстра</button><button type="button" data-sub="edge">Края</button></div>
           <div data-part="spots"><div class="line"><span>Точечные светильники</span><div class="step"><button type="button" data-s="-2" aria-label="Меньше спотов">−</button><output id="so"></output><button type="button" data-s="2" aria-label="Больше спотов">+</button></div></div>
             <div class="chips" id="spotc"><button type="button" data-black="" aria-pressed="true">Белые</button><button type="button" data-black="1" aria-pressed="false">Чёрные</button></div></div>
           <div data-part="lines"><label>Световые линии <output id="mo"></output><input type="range" id="m" min="0" max="30" step="1" value="0"></label>
             <div class="chips" id="pat"><button type="button" data-pat="frame" aria-pressed="true">Квадрат</button><button type="button" data-pat="along" aria-pressed="false">Полосы</button><button type="button" data-pat="zig" aria-pressed="false">Зигзаг</button></div></div>
           <div data-part="track"><label>Магнитный трек <output id="to"></output><input type="range" id="t" min="0" max="10" step="1" value="0"></label>
             <div class="chips" id="tpat" hidden><button type="button" data-tpat="line" aria-pressed="true">Прямой</button><button type="button" data-tpat="frame" aria-pressed="false">Квадрат</button></div></div>
+          <div data-part="lamp"><div class="chips"><button type="button" data-lamp="">Нет</button><button type="button" data-lamp="ring">Кольцо</button><button type="button" data-lamp="horn">Рожки</button><button type="button" data-lamp="flat">Плоская</button></div>
+            <div class="line" id="lampn"><span>Сколько люстр</span><div class="step"><button type="button" data-q="-1" aria-label="Меньше люстр">−</button><output id="lo"></output><button type="button" data-q="1" aria-label="Больше люстр">+</button></div></div><p class="small" id="lampno" hidden>В такой узкой комнате люстра не поместится.</p></div>
           <div data-part="edge"><label class="line sw"><span>Парящая подсветка</span><input type="checkbox" id="fl"></label>
             <label class="line sw"><span>Чёрная лента по краю</span><input type="checkbox" id="tp"></label></div>
         </section>
-        <section data-pan="sum"><h4>Смета</h4><ul id="parts"></ul><p class="small">Это ориентир. Точную цену назовёт замерщик: она зависит от углов, карнизов и вывода проводов.</p></section>
+        <section data-pan="sum"><h4>Смета</h4><ul id="parts"></ul><p class="small" id="luxt"></p><p class="small">Это ориентир. Точную цену назовёт замерщик: она зависит от углов, карнизов и вывода проводов.</p></section>
       </div>
       <div class="sum"><button type="button" data-tab="sum"><span>Примерно</span><output id="total"></output></button><button class="btn red" type="submit" id="addCalc">В проект</button></div>
     </form>
@@ -116,6 +119,6 @@
 </div></dialog>
 <dialog id="item" aria-label="Описание потолка"></dialog>
 <dialog id="proj" aria-label="Мой проект"></dialog>
-<script src="app.js?v=8"></script>
+<script src="app.js?v=9"></script>
 </body>
 </html>

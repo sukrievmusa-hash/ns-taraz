@@ -67,8 +67,9 @@ export function createRoom(box) {
      отражённым светом, как в жизни: поэтому у него мягкие переходы и тёплый оттенок от паркета. */
   function direct(p, n, kind, L, ed) {
     let e = 0, w = 0;
-    if (kind !== 'ceil') for (const s of L.src) {
-      const dx = p.x - s.x, dy = p.y - H, dz = p.z - s.z, r2 = Math.max(.1, dx * dx + dy * dy + dz * dz), r = Math.sqrt(r2), cs = -dy / r, cr = -(dx * n.x + dy * n.y + dz * n.z) / r;
+    for (const s of L.src) {
+      if (kind === 'ceil' && !s.omni) continue;
+      const dx = p.x - s.x, dy = p.y - (s.y || H), dz = p.z - s.z, r2 = Math.max(.1, dx * dx + dy * dy + dz * dz), r = Math.sqrt(r2), cs = s.omni ? 1 : -dy / r, cr = -(dx * n.x + dy * n.y + dz * n.z) / r;
       if (cs > 0 && cr > 0) e += s.p * (s.spot ? cs * cs * cs * cs : cs) * cr / r2;
     }
     for (const s of L.win) {
@@ -117,7 +118,7 @@ export function createRoom(box) {
       const k = (j * nx + i) * 4;
       for (let z = 0; z < 3; z++) {
         const b = (B[k0][z] * (1 - fx) + B[k0 + 1][z] * fx) * (1 - fy) + (B[k0 + gx][z] * (1 - fx) + B[k0 + gx + 1][z] * fx) * fy;
-        a[k + z] = half(((b * 1.35 + e * L.tint[z] + L.base * L.tint[z]) * L.gain * (z === 0 ? 1 : z === 1 ? L.wb[0] : L.wb[1]) + q * WARM[z] * .75) * ao * PI);
+        a[k + z] = half(((b * 1.35 + e * L.tint[z] * (kind === 'ceil' && z ? Math.pow(L.wb[z - 1], -.8) : 1) + L.base * L.tint[z]) * L.gain * (z === 0 ? 1 : z === 1 ? L.wb[0] : L.wb[1]) + q * WARM[z] * .75) * ao * PI);
       }
       a[k + 3] = half(1);
     }
@@ -174,6 +175,19 @@ export function createRoom(box) {
   const BLACK = [inst(new T.CylinderGeometry(.042, .042, .1, 28), M.dark, 3, .05, 0), inst(new T.CircleGeometry(.033, 24), LAMP, 4, .101), inst(new T.CircleGeometry(.12, 28), G.shade, 3, .003)];
   /* магнитный трек: чёрная шина и светильники на ней */
   const HEADS = [inst(new T.CylinderGeometry(.026, .026, .12, 24), M.dark, 3, .075, 0), inst(new T.CircleGeometry(.02, 20), LAMP, 4, .1355)];
+  /* люстры: стержень растягивается под высоту, сам светильник висит на его конце */
+  const GLASS = new T.MeshBasicMaterial({ color: '#fff3dc', toneMapped: false }), GOLD = lam('#b8925a', { emissive: '#2c2012' }), CAP = lam('#f3efe9', { emissive: '#5a554e' });
+  const LAMP3 = {
+    ring: g => { const o = mesh(new T.TorusGeometry(.36, .022, 14, 72), M.dark, g), i = mesh(new T.TorusGeometry(.345, .017, 12, 72), GLASS, g); o.rotation.x = i.rotation.x = PI / 2; i.position.y = -.012; },
+    horn: g => { mesh(new T.SphereGeometry(.05, 20, 14), GOLD, g); for (let k = 0; k < 5; k++) { const a = new T.Group(); a.rotation.y = k * PI * .4; g.add(a); set(mesh(new T.CylinderGeometry(.009, .009, .3, 10), GOLD, a), 1, 1, 1, .15, 0, 0).rotation.z = PI / 2; set(mesh(new T.CylinderGeometry(.03, .02, .05, 16), GOLD, a), 1, 1, 1, .3, .02, 0); set(mesh(new T.SphereGeometry(.065, 24, 16), GLASS, a), 1, 1, 1, .3, .095, 0); } },
+    flat: g => { mesh(new T.CylinderGeometry(.27, .27, .055, 48), M.white, g).position.y = .03; mesh(new T.CylinderGeometry(.25, .25, .012, 48), GLASS, g).position.y = -.002; }
+  };
+  const lampG = new T.Group(), pool = {}; room.add(lampG);
+  const lampAt = (type, i) => { const k = type + i; if (pool[k]) return pool[k]; const g = new T.Group(), b = new T.Group(), rods = []; lampG.add(g); g.add(b); LAMP3[type](b);
+    if (type === 'ring') for (let q = 0; q < 3; q++) { const a = new T.Group(); a.rotation.y = q * PI * 2 / 3; g.add(a); rods.push(mesh(new T.CylinderGeometry(.003, .003, 1, 6), M.dark, a)); }
+    if (type === 'horn') rods.push(mesh(new T.CylinderGeometry(.009, .009, 1, 10), GOLD, g));
+    if (type !== 'flat') mesh(new T.CylinderGeometry(.075, .06, .025, 32), type === 'ring' ? CAP : GOLD, g).position.y = -.0125;
+    return pool[k] = { g, b, rods }; };
   const strips = [], rails = [];
 
   function build(fine) {
@@ -183,9 +197,10 @@ export function createRoom(box) {
     const shade = arrange(type, W, L, long ? ww + 2 * cw - .2 : hasWin ? ww + .24 : 0).filter(r => r[1] - r[0] > .12 && r[3] - r[2] > .12).map(r => [(r[0] + r[1]) / 2, (r[2] + r[3]) / 2, (r[1] - r[0]) * .92, (r[3] - r[2]) * .92]);
 
     /* источники света */
-    const src = S.spots.map(([x, z]) => ({ x, z, p: 1.15, spot: 1 })), win = [];
-    S.segs.forEach(([a, b, c, d]) => { const len = Math.hypot(c - a, d - b), n = Math.max(1, Math.round(len / .45)); for (let i = 0; i < n; i++) { const q = (i + .5) / n; src.push({ x: a + (c - a) * q, z: b + (d - b) * q, p: .62 * len / n }); } });
-    S.heads.forEach(([x, z]) => src.push({ x, z, p: .9, spot: 1 }));
+    const K = .002, src = S.spots.map(([x, z]) => ({ x, z, p: S.lm.spot * K * .8, spot: 1 })), win = [];
+    S.segs.forEach(([a, b, c, d]) => { const len = Math.hypot(c - a, d - b), n = Math.max(1, Math.round(len / .45)); for (let i = 0; i < n; i++) { const q = (i + .5) / n; src.push({ x: a + (c - a) * q, z: b + (d - b) * q, p: S.lm.line * K * .32 * len / n }); } });
+    S.heads.forEach(([x, z]) => src.push({ x, z, p: S.lm.head * K * .8, spot: 1 }));
+    const hang = S.lamp === 'flat' ? .06 : Math.min(W, L) < 2.4 ? .3 : .55; S.lamps.forEach(([x, z]) => src.push({ x, z, y: HC - hang, p: S.lm[S.lamp] * K * (S.lamp === 'flat' ? .32 : .08), omni: S.lamp !== 'flat' }));
     if (day) for (const x of [-.33, 0, .33]) for (const y of [-.25, .25]) win.push([x * ww, wy + y * wh, wz, 1.5 * ww * wh / 6]);
     const Lt = { src, win, fl: S.fl, shade, floor: st[2] ? 'tile' : 'wood', base: day ? .06 : .03, tint: day ? [1, 1, 1] : [1, .95, .87], gain: 1, wb: [1, 1] };
 
@@ -199,12 +214,15 @@ export function createRoom(box) {
 
     /* экспозиция как у камеры: белый потолок должен выглядеть белым, но без света вечером темно */
     const list = SF.map((m, i) => [m, size[i][0], size[i][1], m.userData.kind]); patches(list, Lt);
-    const mid = [[0, 0], [.3, .3], [-.3, .3], [.3, -.3], [-.3, -.3]].map(([x, z]) => bounce(new T.Vector3(x * W, HC, z * L), new T.Vector3(0, -1, 0), Lt)).reduce((a, b) => a.map((v, i) => v + b[i] / 5), [0, 0, 0]).map((v, i) => v * 1.35 + Lt.base * Lt.tint[i]);
-    const goal = day ? 1.03 : 1.06 - Math.min(.3, S.m * .05) - (S.fl ? .1 : 0);   // рядом с линиями потолок темнее, чтобы свет читался
+    const down1 = new T.Vector3(0, -1, 0), mid = [[0, 0], [.3, .3], [-.3, .3], [.3, -.3], [-.3, -.3]].map(([x, z], i) => { const p = new T.Vector3(x * W, HC, z * L), d = i ? direct(p, down1, 'ceil', { ...Lt, win: [], fl: 0 }, 1)[0] / 4 : 0; return bounce(p, down1, Lt).map((v, q) => v * 1.35 / 5 + d * Lt.tint[q]); }).reduce((a, b) => a.map((v, i) => v + b[i])).map((v, i) => v + Lt.base * Lt.tint[i]);
+    /* глаз привыкает к полумраку лишь отчасти: 250 лк видно как полный свет, 60 лк заметно темнее */
+    const eye = day ? 1 : Math.max(.05, Math.min(1.04, Math.pow(S.lx / 250, .7)));
+    const goal = (day ? 1.03 : 1.06 - Math.min(.3, S.m * .05) - (S.fl ? .1 : 0)) * eye;   // рядом с линиями потолок темнее, чтобы свет читался
+    G.rim.color.set('#d9d4cc').multiplyScalar(Math.min(1, eye));
     Lt.gain = goal / (mid[0] + (day ? .03 : .06)); Lt.wb = [Math.pow(mid[0] / mid[1], .84), Math.pow(mid[0] / mid[2], .84)];
     for (const [m, w, h, kind] of list) { const t = light(m, w, h, kind, Lt, fine), a = m.material; if (!a.lightMap) a.needsUpdate = true; a.lightMap = t; }
     [[flPlain, fl], [cePlain, ce]].forEach(([a, m]) => { if (!a.lightMap) a.needsUpdate = true; a.lightMap = m.material.lightMap; });
-    const lev = Math.min(1, mid[0] * Lt.gain / goal + (S.fl ? .15 : 0)); hemi.intensity = .25 + 1.75 * lev; sun.intensity = .1 + 1.1 * lev;
+    const lev = Math.min(1, mid[0] * Lt.gain / goal * eye + (S.fl ? .06 : 0)); hemi.intensity = .1 + 1.75 * lev; sun.intensity = .04 + 1.1 * lev;
 
     /* плинтус, окно, шторы */
     ring(plinth, !st[2], W, L, .015, .08, .04, .008); plinth[1].visible = false;
@@ -223,6 +241,7 @@ export function createRoom(box) {
       [[.046, .046, .003], [.034, .034, .005], [.06, .15, .002]].forEach(([e, w, dy], k) => { set(a[k], len + e, w, 1, (x0 + x1) / 2, HC - dy, (z0 + z1) / 2); a[k].rotation.z = an; }); });
     while (rails.length < S.tr.length) rails.push(mesh(UB, M.dark, flat));
     rails.forEach((m, i) => { const s = S.tr[i]; m.visible = !!s; if (!s) return; const [x0, z0, x1, z1] = s; set(m, Math.hypot(x1 - x0, z1 - z0) + .026, .016, .026, (x0 + x1) / 2, HC - .008, (z0 + z1) / 2); m.rotation.y = -Math.atan2(z1 - z0, x1 - x0); });
+    lampG.children.forEach(g => { g.visible = false; }); S.lamps.forEach(([x, z], i) => { const q = lampAt(S.lamp, i); q.g.visible = true; q.g.position.set(x, HC, z); q.b.position.y = -hang; q.rods.forEach(m => { const dx = S.lamp === 'ring' ? .3 : 0; set(m, 1, Math.hypot(hang, dx), 1, dx ? .2 : 0, -hang / 2, 0); m.rotation.z = Math.atan2(dx, hang); }); });
     ring(rims, !S.fl && !S.tp, W, L, .012, .008, HC - .004, .006);              // белая вставка по краю полотна
     ring(leds, S.fl, W, L, .012, .03, H - .03, .008); ring(tape, S.tp, W - 2 * gap, L - 2 * gap, .016, .012, HC - .004, .008);
     U = { mirror, HC };
